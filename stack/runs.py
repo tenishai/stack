@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from stack.clients import CblCLI, CraneCLI, CraneClient, GhCLI, HttpGojira, KubectlCLI, ToolError
-from stack.model import App, Stack
+from stack.model import App, Stack, reason
 from stack.steps import Clients, Installer, Options, Report, ref_parts
 
 LEVELS = ("head", "info", "ok", "warn", "fail")
@@ -79,7 +79,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
     try:
         stack = Stack.load(target.stack_file, target.values)
     except ValueError as exc:
-        raise ToolError(f"{target.stack_file}: {str(exc).splitlines()[0]}") from None
+        raise ToolError(f"{target.stack_file}: {reason(exc)}") from None
     try:
         kubectl, gojira = open_gojira(stack, target, say)
     except ToolError as exc:

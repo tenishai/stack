@@ -23,7 +23,7 @@ from stack import preflight as _preflight
 from stack import runs as _runs
 from stack import site as _site
 from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, ToolError, tool_env
-from stack.model import Stack
+from stack.model import Stack, reason
 from stack.profiles import Profile, Profiles
 from stack.steps import ref_parts
 
@@ -200,8 +200,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
     def stack_or_error(profile: Profile) -> tuple[Stack | None, str]:
         try:
             return Stack.load(profile.target().stack_file, profile.values()), ""
-        except Exception as exc:  # yaml / pydantic / missing file: one sentence
-            return None, f"{profile.stack_file}: {str(exc).splitlines()[0]}"
+        except Exception as exc:  # yaml / pydantic / missing file: one sentence naming why
+            return None, f"{profile.stack_file}: {reason(exc)}"
 
     def index_rows():
         rows = []

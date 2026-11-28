@@ -139,3 +139,17 @@ def test_the_card_is_gone_once_gojira_is_installed(tmp_path):
     assert r.status_code == 200
     assert "is on this cluster" in r.text
     assert "Save and write the env file" not in r.text
+
+
+def test_a_stack_file_that_does_not_read_names_why_not_a_count(tmp_path):
+    """Found by the QA run on stack#31: a pydantic error's first line is the count
+    ("1 validation error for Stack"); the page said that and never the reason.
+    The 422 and the profile page name the reason, from the CLI too."""
+    client, profiles, env_file, _ = _site(tmp_path)
+    (tmp_path / "stack.yaml").write_text(
+        "cluster: {name: x, gcp_project: p, location: r}\napps: [{name: a, repo: o/a}, {name: a, repo: o/b}]\n")
+    r = client.post("/p/qa/values", data=FOUR)
+    assert r.status_code == 422 and "duplicate app names" in r.text and "validation error for" not in r.text
+    assert not env_file.exists()
+    r = client.get("/p/qa")
+    assert "duplicate app names" in r.text and "validation error for" not in r.text

@@ -39,7 +39,7 @@ def _shed_pythonpath() -> None:
 def main(argv: list[str] | None = None) -> int:
     _shed_pythonpath()
     from stack.clients import ToolError
-    from stack.model import Stack
+    from stack.model import Stack, reason
     from stack.runs import Target, perform
 
     p = argparse.ArgumentParser(prog="stack")
@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         stack = Stack.load(path, values)
     except Exception as exc:  # pydantic / yaml / a token without a value: one sentence, no traceback
-        print(f"{path}: {str(exc).splitlines()[0]}", file=sys.stderr)
+        print(f"{path}: {reason(exc)}", file=sys.stderr)
         return 2
     if a.cmd == "check":
         print(f"{path}: {len(stack.apps)} apps, in order: " + ", ".join(x.name for x in stack.apps))

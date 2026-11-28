@@ -106,3 +106,13 @@ def test_check_names_the_tokens_a_stranger_file_needs_and_set_fills_them():
     done = subprocess.run([sys.executable, "-m", "stack.cli", "check", str(ROOT / "examples" / "stack.yaml"),
                            "--set", "org"], capture_output=True, text=True, env=env, cwd=ROOT)
     assert done.returncode == 2 and "NAME=VALUE" in done.stderr
+
+
+def test_check_names_the_reason_a_file_does_not_read(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("cluster: {name: x, gcp_project: p, location: r}\napps: [{name: a, repo: o/a}, {name: a, repo: o/b}]\n")
+    env = {**os.environ}
+    env.pop("PYTHONPATH", None)
+    done = subprocess.run([sys.executable, "-m", "stack.cli", "check", str(bad)], capture_output=True, text=True, env=env, cwd=ROOT)
+    assert done.returncode == 2
+    assert "duplicate app names" in done.stderr and "validation error for" not in done.stderr
