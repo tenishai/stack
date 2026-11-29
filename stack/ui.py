@@ -124,9 +124,10 @@ def _derived_in_env(profile: Profile) -> dict[str, str]:
         return empty
     try:
         text = p.read_text()
-    except OSError:
+    except (OSError, ValueError):     # unreadable, or not text (UnicodeDecodeError is a ValueError)
         return empty
-    return {k: _envfile.get(text, k) for k in _site.DERIVED_KEYS}
+    # as the shell that sources the file sees each value: `"1"` and `1 ` are 1
+    return {k: _envfile.plain(_envfile.get(text, k)) for k in _site.DERIVED_KEYS}
 
 
 def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:
@@ -271,6 +272,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         #   namespace-only: namespace exists but nothing answers -> say so + button
         #   empty:        no namespace                       -> "no Gojira yet" + button
         #   unknown:      kubectl itself is unreadable       -> note only, no button
+        #   no-cluster:   unreadable, and the env file says terraform makes the cluster
+        #                 (GOJIRA_TERRAFORM=1 with a CLUSTER)  -> the App card / Install Gojira
         # A dead kubectl must never render the empty-state nor an enabled button
         # (the page would be offering to install into a cluster it could not read).
         gojira_state = "unknown"   # installed | namespace-only | empty | unknown
@@ -296,6 +299,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             except ToolError:
                 gojira_state = "unknown"
                 gojira_note = f"could not read the cluster in {profile.kubeconfig or 'the current context'}"
+                # No cluster yet: the kubeconfig has nothing to read (a fresh project, or
+                # a torn-down one) and the env file says terraform owns the cluster, so
+                # Install Gojira makes it — the install is offered against the env file's
+                # project/region/cluster, not against a cluster the page cannot see.
+                env_now = _derived_in_env(profile)
+                if env_now["GOJIRA_TERRAFORM"] == "1" and env_now["CLUSTER"]:
+                    gojira_state = "no-cluster"
+                    gojira_note = (f"{gojira_note}; the env file says terraform owns the cluster, so Install Gojira "
+                                   f"makes {env_now['CLUSTER']} in {env_now['PROJECT'] or '<project>'} "
+                                   f"({env_now['REGION'] or '<region>'}) and installs into it")
         # Slice 4 (criterion 3): the GitHub App is a *pause card*. It stands in for
         # the Gojira row + the Install Gojira button whenever Gojira is not yet on
         # the cluster and the env file has no usable App id + pem. Once installed

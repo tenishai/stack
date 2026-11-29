@@ -89,10 +89,14 @@ from GitHub when it is needed; nothing to copy.
 
 ## 4. Install Gojira
 
-**Install Gojira** runs Gojira's `scripts/install.sh` under the env file as a
-run with its lines live: terraform makes the cluster and Gojira's identity
-(about ten minutes), Cloud Build builds Gojira, the pod comes up, the version
-shows on the page. Pressing again later is how Gojira is upgraded.
+There is no cluster yet, and the page says so: the kubeconfig has nothing to
+read, and the env file says terraform owns the cluster, so the install is offered
+against the project, region and cluster name you typed. **Install Gojira** runs
+Gojira's `scripts/install.sh` under the env file as a run with its lines live:
+terraform makes the cluster and Gojira's identity (about ten minutes) and writes
+the cluster's context into your kubeconfig, Cloud Build builds Gojira, the pod
+comes up, the version shows on the page. Pressing again later is how Gojira is
+upgraded.
 
 ## 5. Install the stack
 

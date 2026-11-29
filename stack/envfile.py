@@ -110,6 +110,17 @@ def get(text: str, key: str) -> str:
     return ""
 
 
+def plain(value: str) -> str:
+    """A value as the shell that sources the file sees it, for the plain shapes
+    an operator types: trailing whitespace dropped, one layer of matching quotes
+    removed (`"1"` and `1 ` are both `1` to bash). Leading whitespace is kept:
+    `KEY= 1` is an empty KEY and a command to bash, and must not read as 1."""
+    v = value.rstrip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1]
+    return v
+
+
 def get_all(text: str, keys: list[tuple[str, str]] | None = None) -> dict[str, str]:
     """The value of every key in `keys` (default the page's knobs), "" for any
     not set. The starting shape of the form."""
