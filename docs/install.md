@@ -96,8 +96,8 @@ shows on the page. Pressing again later is how Gojira is upgraded.
 
 ## 5. Install the stack
 
-Press **Install** on each app in order: litellm, cabal, liminal, kobo (one press
-for the whole file is the next increment). From a terminal:
+Press **Install all 4**. One run, the apps in the file's order; the page shows
+its lines as they happen. From a terminal it is:
 
 ```bash
 .venv/bin/stack install examples/stack.yaml --merge-setup-prs --cbl <path to cbl> \
@@ -117,10 +117,21 @@ What you will see, in order:
 4. **liminal**: the same, holding its token.
 5. **kobo**: the same, with the ClusterRole applied first and three Secrets; its
    config comes from the template with the four, the App's id and installation id
-   and Gojira's token filled in.
+   and Gojira's token filled in. Then, inside the pod, the room's bootstrap
+   (`python -m kobo_api.bootstrap`, the file's `setup:`) makes your org's config
+   repo `<org>/kobo-config` with an `org.yaml`, the two catalog buckets, the
+   skills repo with its publish workflow, and seeds the default personas — each
+   step says done or skipped, and the run shows its last lines. The room reads
+   the org config at start, so the run restarts it and waits for the pod again.
+6. **Open kobo**: the run's last card. The button port-forwards the room's
+   Service to `localhost:8090` on this machine and opens it; the same command
+   is printed for a terminal (`kubectl -n kobo port-forward svc/kobo 8090:80`).
+   The profile page carries the button beside the app from then on.
 
 Rerunning is safe: every step reads before it writes, and a second run says
-"exists" down the list. Two pauses are yours:
+"exists" down the list; kobo's bootstrap is skipped on a rerun of the whole
+file (tick kobo to run it again — it is idempotent, but the restart is not
+nothing). Two pauses are yours:
 
 - **A setup PR your org's rules will not let the installer merge** (a required
   review): the run says so with the link and waits; approve it and the run
@@ -129,29 +140,7 @@ Rerunning is safe: every step reads before it writes, and a second run says
   to make a new service account usable; the installer retries once by itself.
   A second failure stops with the Actions URL.
 
-## 6. The room's org
-
-kobo keeps an org's catalogs, models and groups in a config repo (`org_repo` in
-the template) and its personas and skills in two buckets. Its bootstrap makes
-all of them, idempotently, with the App's own credentials, from inside the pod:
-
-```bash
-kubectl -n kobo exec deploy/kobo -- python -m kobo_api.bootstrap
-```
-
-It creates `<org>/kobo-config` with an `org.yaml`, the two buckets, the skills
-repo with its publish workflow, and seeds the default personas. Then restart
-the room so it reads the org config:
-
-```bash
-kubectl -n kobo rollout restart deploy/kobo
-```
-
-## 7. Open the room
-
-```bash
-kubectl -n kobo port-forward svc/kobo 8090:80
-```
+## 6. The acceptance
 
 `http://localhost:8090`. Create an agent: the room writes its repo in your org,
 Gojira deploys it, and it answers in the room's chat. That is the acceptance.

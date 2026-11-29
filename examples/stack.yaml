@@ -90,3 +90,15 @@ apps:
         config.yaml: template:stack/kobo-config.template.yaml
       kobo-cabal:
         CABAL_OPERATOR_TOKEN: cabal-token:service:kobo:operator
+    # Once its pods are ready, inside the pod: the room's bootstrap makes your
+    # org's config repo ({org}/kobo-config), the two buckets, the skills repo with
+    # its publish workflow, and seeds the default personas; idempotent. The room
+    # reads the org config at start, so it restarts after. Runs on a fresh install
+    # and whenever kobo is installed by name.
+    setup:
+      run: python -m kobo_api.bootstrap
+      restart: true
+    # What you open when the install is done: the room, through a port-forward on
+    # your machine (the page's Open button, or the printed command). No sign-in
+    # proxy in this shape; see Gojira's install guide for a front door with IAP.
+    door: 8090:80

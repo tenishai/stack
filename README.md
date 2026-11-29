@@ -75,7 +75,13 @@ An app with `cluster_objects` names files in its repo (cloned under `--repos`)
 that an operator applies once: a ClusterRole Gojira then binds through
 `cluster_roles`. `bootstrap: cabal` marks the switchboard. An app with
 `auto_merge_setup_pr: true`, or a run with `--merge-setup-prs`, merges its own
-setup PR; otherwise the run prints the link and waits.
+setup PR; otherwise the run prints the link and waits. `setup:` is a command
+run in the app's pod once its pods are ready (kobo's `python -m
+kobo_api.bootstrap` makes the org's config repo, buckets and personas), with
+`restart: true` when the app reads what it made at start; it runs on a fresh
+install and when the app is installed by name. `door: <local>:<port>` is what
+you open when the run is done: the page's **Open** button port-forwards the
+app's Service there, and `stack install` prints the command.
 
 ## Software you did not write
 

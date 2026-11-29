@@ -10,4 +10,22 @@
   </div>
 </div>
 {% include "_lines.html" %}
+{% if run.status == "done" and run.doors %}
+{# The install is done: what to open now. The button starts the port-forward
+   under stack ui and sends the browser there; the command is the same by hand. #}
+<section class="stage rail-ok" id="doors">
+  <div class="stage-head"><div class="stage-meta"><h2 class="stage-title">Open</h2>
+    <p class="stage-purpose">Reached through a port-forward on this machine; nothing is exposed.</p></div></div>
+  <div class="stage-body">
+  {% for d in run.doors %}
+  <div class="card door-card">
+    <form method="post" action="/p/{{ run.profile }}/open/{{ d.app }}" class="inline" target="_blank">
+      <button type="submit">Open {{ d.app }}</button>
+      <span class="muted">{{ d.url }} · by hand: <span class="mono">{{ d.command }}</span></span>
+    </form>
+  </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

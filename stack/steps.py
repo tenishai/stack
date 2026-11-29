@@ -18,6 +18,10 @@ The order inside one app is the order the dogfood needed (2026-10-08):
   8. wait              for the app's pods to be ready
   9. bootstrap         cabal only: catch the bootstrap code from its log and
                        log in, so later apps can mint tokens on it
+ 10. setup             apps with `setup:`: run its command in the pod (kobo's
+                       bootstrap makes the org's repo, buckets and personas),
+                       restart if it says so, wait for the pods again. On a
+                       fresh install, or when the app is asked for by name.
 
 Secret values are resolved in step 5, from `Source`s, and go straight into
 kubectl; they are never logged. `generate:` values are made once and kept in
@@ -40,6 +44,7 @@ import logging
 import os
 import re
 import secrets as _secrets
+import shlex
 import tempfile
 import threading
 import time
@@ -118,9 +123,29 @@ class Options:
 
 
 @dataclass
+class Door:
+    """What the operator opens when the install is done: the app's Service
+    through a port-forward (`door:` in the stack file). The page starts the
+    forward and links the URL; the command line prints the command."""
+    app: str
+    namespace: str
+    local: int
+    remote: int
+
+    @property
+    def url(self) -> str:
+        return f"http://localhost:{self.local}"
+
+    @property
+    def command(self) -> str:
+        return f"kubectl -n {self.namespace} port-forward svc/{self.app} {self.local}:{self.remote}"
+
+
+@dataclass
 class Report:
     done: list[str] = field(default_factory=list)
     waited_on: list[str] = field(default_factory=list)
+    doors: list[Door] = field(default_factory=list)
 
     def note(self, line: str, say: Callable[[str], None]) -> None:
         self.done.append(line)
@@ -152,6 +177,13 @@ class Installer:
                 continue
             say(f"== {app.name}")
             self.install_app(app)
+        # the doors: what the operator opens now that the run is done
+        for app in self.stack.apps:
+            if app.door and (not names or app.name in names):
+                local, remote = app.door_ports
+                door = Door(app.name, app.namespace, local, remote)
+                self.report.doors.append(door)
+                self.report.note(f"{app.name}: open it at {door.url} after `{door.command}`", say)
         return self.report
 
     # --- cluster ------------------------------------------------------------
@@ -167,6 +199,8 @@ class Installer:
     # --- one app ------------------------------------------------------------
 
     def install_app(self, app: App) -> AppRow:
+        # fresh: nothing of the app runs yet, so its setup (step 10) has not run either
+        fresh = self.c.kubectl.pods_ready(app.namespace)[1] == 0 if app.setup else False
         changed = self.ensure_deploy_repo(app) if app.deploy_repo else 0
         self.apply_cluster_objects(app)
         row = self.connect(app, contract_changed=bool(changed), asked=app.name in self._named)
@@ -202,7 +236,35 @@ class Installer:
                 self.bootstrap_cabal(app)
             else:
                 self.report.note(f"{app.name}: no tokens left to mint, bootstrap skipped", self.o.say)
+        self.run_setup(app, fresh=fresh)
         return row
+
+    def run_setup(self, app: App, *, fresh: bool) -> None:
+        """Step 10: the app's `setup:` command in its pod, once the pods are
+        ready; then a restart when the file says so, and the pods again. It
+        runs on a fresh install and when the app is asked for by name; a rerun
+        of the whole file on a live stack skips it (the command is idempotent,
+        but a restart on every rerun is not nothing). What the command prints
+        is shown, its last lines; a non-zero exit stops the run with them."""
+        if app.setup is None:
+            return
+        if not fresh and app.name not in self._named:
+            self.report.note(f"{app.name}: setup skipped (already running; name {app.name} to run it again)",
+                             self.o.say)
+            return
+        args = shlex.split(app.setup.run)
+        self.o.say(f"  {app.name}: running `{app.setup.run}` in the pod")
+        try:
+            out = self.c.kubectl.exec(app.namespace, app.name, args)
+        except ToolError as exc:
+            raise ToolError(f"{app.name}: `{app.setup.run}` failed: {exc}") from None
+        for ln in [x for x in out.splitlines() if x.strip()][-8:]:
+            self.o.say(f"    {ln.strip()}")
+        self.report.note(f"{app.name}: setup ran (`{app.setup.run}`)", self.o.say)
+        if app.setup.restart:
+            self.c.kubectl.restart(app.namespace, app.name)
+            self.report.note(f"{app.name}: restarted to read what setup made", self.o.say)
+            self.wait_ready(app)
 
     def tokens_still_needed(self, cabal_app: App) -> bool:
         """A rerun on a live stack has every token Secret already; the

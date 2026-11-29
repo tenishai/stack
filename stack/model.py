@@ -83,6 +83,19 @@ class Source(BaseModel):
         return self.arg.rsplit(":", 1)[1]
 
 
+class Setup(BaseModel):
+    """What an app needs done once its pods are ready, from inside the pod:
+    a command `kubectl exec` runs in its deployment, and whether the deployment
+    is restarted after it. kobo's bootstrap makes the org's config repo, its
+    buckets and skills repo and seeds the personas; the room reads the org
+    config at start, so it restarts. The command must be idempotent: the
+    installer runs it on a fresh install and again whenever the app is asked
+    for by name."""
+
+    run: str = Field(min_length=1)
+    restart: bool = False
+
+
 class App(BaseModel):
     """One app of the stack, in the order it must come up."""
 
@@ -122,6 +135,12 @@ class App(BaseModel):
     # so Gojira keeps them: an ExternalSecret naming this install's vault path,
     # say. The upstream can't know them; a later install must not drop them.
     base_files: list[str] = []
+    # Once the pods are ready: a command run in the pod, then a restart (see Setup).
+    setup: Setup | None = None
+    # What the operator opens when the install is done: `<local>:<service port>`
+    # of the app's Service (named after the app), reached through a port-forward
+    # the page or the printed command opens. "8090:80" is http://localhost:8090.
+    door: str = Field(default="", pattern=r"^$|^\d{2,5}:\d{1,5}$")
 
     @field_validator("configmaps", "secrets", mode="before")
     @classmethod
@@ -159,6 +178,14 @@ class App(BaseModel):
 
     def needs_cabal(self) -> bool:
         return any(s.kind == "cabal-token" for keys in self.secrets.values() for s in keys.values())
+
+    @property
+    def door_ports(self) -> tuple[int, int]:
+        """(local, remote) of `door:`, or (0, 0) when the app has none."""
+        if not self.door:
+            return 0, 0
+        local, remote = self.door.split(":")
+        return int(local), int(remote)
 
 
 class Cluster(BaseModel):

@@ -116,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"\ndone: {len(report.done)} steps"
           + (f", waited on {len(report.waited_on)} merges" if report.waited_on else ""))
+    for door in report.doors:
+        print(f"open {door.app}: {door.command}   then {door.url}")
     return 0
 
 

@@ -202,6 +202,7 @@ class KubectlClient(Protocol):
     def logs_grep(self, ns: str, deploy: str, pattern: str, since: str = "10m") -> str | None: ...
     def deployed_image(self, ns: str, deploy: str) -> str: ...
     def restart(self, ns: str, deploy: str) -> None: ...
+    def exec(self, ns: str, deploy: str, args: list[str]) -> str: ...
     def port_forward(self, ns: str, target: str, local: int, remote: int) -> subprocess.Popen: ...
 
 
@@ -308,6 +309,23 @@ class KubectlCLI:
     def restart(self, ns, deploy) -> None:
         self._k("-n", ns, "rollout", "restart", f"deploy/{deploy}")
         self._k("-n", ns, "rollout", "status", f"deploy/{deploy}", "--timeout=300s")
+
+    def exec(self, ns, deploy, args) -> str:
+        """Run `args` in the deployment's pod and return what it printed (both
+        streams, the order they came). A non-zero exit is a ToolError carrying
+        the exit code and the last lines; a setup command may take minutes
+        (kobo's bootstrap makes repos and buckets), so this one waits ten."""
+        cmd = [*self._base, "-n", ns, "exec", f"deploy/{deploy}", "--", *args]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=self._env,
+                                  stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise ToolError(f"{' '.join(args)} in {ns}/{deploy} did not finish in 600s") from None
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 0:
+            tail = " | ".join(ln.strip() for ln in out.strip().splitlines()[-5:])
+            raise ToolError(f"exit {proc.returncode}: {tail[:600]}")
+        return out
 
     def port_forward(self, ns, target, local, remote) -> subprocess.Popen:
         return subprocess.Popen(["kubectl", *self._ctx, "-n", ns, "port-forward", target, f"{local}:{remote}"],
