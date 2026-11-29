@@ -187,6 +187,24 @@ class Gojira(BaseModel):
     kube_context: str = ""
 
 
+def reason(exc: BaseException) -> str:
+    """One sentence saying why a stack file did not read. A pydantic error's
+    first line is a count ("1 validation error for Stack"); the reason is on the
+    lines under it, so take the first error's message and where it points
+    (QA on stack#31: the page said the count and never the why)."""
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        try:
+            first = errors()[0]
+        except Exception:
+            first = None
+        if isinstance(first, dict):
+            msg = str(first.get("msg", "")).removeprefix("Value error, ")
+            loc = ".".join(str(x) for x in first.get("loc", ()))
+            return f"{msg} (at {loc})" if loc else msg
+    return str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+
+
 class Stack(BaseModel):
     gojira: Gojira = Gojira()
     cluster: Cluster
@@ -210,7 +228,14 @@ class Stack(BaseModel):
         return self
 
     @classmethod
-    def load(cls, path: str | Path) -> Stack:
+    def load(cls, path: str | Path, values: dict[str, str] | None = None) -> Stack:
+        """The file, with its `{org}` / `{project}` / `{region}` / `{cluster}`
+        tokens filled from `values` first (stack.site): a stranger's file is
+        read as written, the profile supplies the four. A token with no value is
+        a ValueError naming it, before YAML sees the text."""
         import yaml
 
-        return cls.model_validate(yaml.safe_load(Path(path).read_text()) or {})
+        from stack.site import fill
+
+        text = fill(Path(path).read_text(), values or {}, allow=())
+        return cls.model_validate(yaml.safe_load(text) or {})
