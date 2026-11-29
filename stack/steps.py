@@ -199,8 +199,12 @@ class Installer:
     # --- one app ------------------------------------------------------------
 
     def install_app(self, app: App) -> AppRow:
-        # fresh: nothing of the app runs yet, so its setup (step 10) has not run either
-        fresh = self.c.kubectl.pods_ready(app.namespace)[1] == 0 if app.setup else False
+        # fresh: the app was not fully up before this run, so its setup (step 10) is
+        # owed — no pods yet, or a pod a failed earlier run left not ready
+        fresh = False
+        if app.setup:
+            ready, total = self.c.kubectl.pods_ready(app.namespace)
+            fresh = not (total and ready == total)
         changed = self.ensure_deploy_repo(app) if app.deploy_repo else 0
         self.apply_cluster_objects(app)
         row = self.connect(app, contract_changed=bool(changed), asked=app.name in self._named)
@@ -242,10 +246,12 @@ class Installer:
     def run_setup(self, app: App, *, fresh: bool) -> None:
         """Step 10: the app's `setup:` command in its pod, once the pods are
         ready; then a restart when the file says so, and the pods again. It
-        runs on a fresh install and when the app is asked for by name; a rerun
-        of the whole file on a live stack skips it (the command is idempotent,
-        but a restart on every rerun is not nothing). What the command prints
-        is shown, its last lines; a non-zero exit stops the run with them."""
+        runs when the app was not fully up before the run (a fresh install, or
+        a run that failed before it got here) and when the app is asked for by
+        name; a rerun of the whole file on a live stack skips it (the command is
+        idempotent, but a restart on every rerun is not nothing). What the
+        command prints is shown, its last lines; a non-zero exit stops the run
+        with them."""
         if app.setup is None:
             return
         if not fresh and app.name not in self._named:

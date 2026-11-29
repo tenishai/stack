@@ -78,8 +78,8 @@ that an operator applies once: a ClusterRole Gojira then binds through
 setup PR; otherwise the run prints the link and waits. `setup:` is a command
 run in the app's pod once its pods are ready (kobo's `python -m
 kobo_api.bootstrap` makes the org's config repo, buckets and personas), with
-`restart: true` when the app reads what it made at start; it runs on a fresh
-install and when the app is installed by name. `door: <local>:<port>` is what
+`restart: true` when the app reads what it made at start; it runs when the app
+was not fully up before the run and when the app is installed by name. `door: <local>:<port>` is what
 you open when the run is done: the page's **Open** button port-forwards the
 app's Service there, and `stack install` prints the command.
 

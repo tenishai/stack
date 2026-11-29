@@ -10,7 +10,7 @@ two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
   `App.setup` / `App.door` (`<local>:<port>`, `door_ports`); `KubectlClient.exec` (GhCLI-style
   on `KubectlCLI`: `kubectl exec deploy/<app> -- …`, both streams, 600 s, exit code + last
   lines on failure; `FakeKubectl.exec` with `exec_output`/`exec_fail`); `Installer.run_setup`
-  (step 10, after cabal's bootstrap: fresh = no pods before the run, or named; skip line
+  (step 10, after cabal's bootstrap: fresh = not all pods ready before the run, or named; skip line
   otherwise; last 8 printed lines shown; restart → `wait_ready`); `steps.Door` +
   `Report.doors` + a note per door at the end of `install`; `Run.doors`; UI
   `POST /p/{name}/open/{app}` (one forward per (profile, app) held by the process, reused
@@ -18,7 +18,7 @@ two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
   finished run page + an Open button on the app's row; CLI prints `open <app>: <command>`.
   `examples/stack.yaml` kobo: `setup: {run: python -m kobo_api.bootstrap, restart: true}`,
   `door: 8090:80`. install.md 5–7 → 5 (one press, what you see incl. kobo's bootstrap and
-  Open) + 6 (the acceptance). Tests: `tests/test_setup_and_door.py` (8), all fail at 0ff7f32.
+  Open) + 6 (the acceptance). Tests: `tests/test_setup_and_door.py` (10), all fail at 0ff7f32. A forward that exits (port taken) is a 502 even when something else answers on the port.
 - **The page asks four things** (2026-11-28, Ember; Shaz's order: start the UI → env →
   roles → Install Gojira → the apps). `stack/site.py` (new): `fill` (the stack file's
   `{org}` `{project}` `{region}` `{cluster}` tokens, named when missing),

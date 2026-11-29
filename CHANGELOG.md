@@ -12,7 +12,7 @@ releases yet; everything is under Unreleased.
   are ready, `restart:` after it) is step 10 of an install: kobo's bootstrap
   (`python -m kobo_api.bootstrap`) makes the org's config repo, buckets and skills repo and
   seeds the personas, then the room restarts to read them — the two steps install.md 6 left
-  to hand. It runs on a fresh install and when the app is installed by name; a rerun of the
+  to hand. It runs when the app was not fully up before the run (a fresh install, or a run that failed before it got there) and when the app is installed by name; a rerun of the
   whole file says "setup skipped". What the command prints is shown (its last lines); a
   non-zero exit stops the run with them. `door: <local>:<port>` names what the operator
   opens when the run is done: the run page's **Open** button (and the app's row) port-forwards

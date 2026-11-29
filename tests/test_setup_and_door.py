@@ -77,6 +77,24 @@ def test_a_rerun_on_a_live_stack_skips_setup_but_a_named_app_runs_it_again(tmp_p
     assert "exec:kobo/kobo:python -m kobo_api.bootstrap" in kubectl.calls and "restart:kobo/kobo" in kubectl.calls
 
 
+def test_a_pod_left_not_ready_by_an_earlier_run_still_gets_its_setup(tmp_path):
+    """A first run that failed after the deploy leaves a pod that is not ready;
+    the rerun is not a rerun on a live stack — setup is still owed."""
+    kubectl = FakeKubectl(ready={"kobo": (0, 1)})                            # a pod, not ready
+    reads = []
+    real = kubectl.pods_ready
+
+    def pods_ready(ns):
+        reads.append(ns)
+        if len(reads) > 1:
+            kubectl.ready["kobo"] = (1, 1)                                   # the pod comes up during the run
+        return real(ns)
+    kubectl.pods_ready = pods_ready
+    inst, _ = _installer(tmp_path, _stack([KOBO]), kubectl, github=FakeGitHub(runs={"o/kobo": ("completed", "success")}))
+    inst.install()
+    assert "exec:kobo/kobo:python -m kobo_api.bootstrap" in kubectl.calls
+
+
 def test_a_setup_command_that_fails_stops_the_run_with_its_last_lines(tmp_path):
     kubectl, github = _fresh_kubectl()
     kubectl.exec_fail = "exit 1: org-config repo: failed: 403 from GitHub"
@@ -143,7 +161,14 @@ class _Forward:
         return None
 
 
-def _site(tmp_path, port):
+class _Dead:
+    """A forward that exited at once (the port was taken, or no Service)."""
+
+    def poll(self):
+        return 1
+
+
+def _site(tmp_path, port, forward=_Forward):
     stack_file = tmp_path / "stack.yaml"
     stack_file.write_text(f'''cluster: {{name: c, gcp_project: p, location: us-central1}}
 apps:
@@ -160,7 +185,7 @@ apps:
     class Kubectl(FakeKubectl):
         def port_forward(self, ns, target, local, remote):
             forwards.append((ns, target, local, remote))
-            return _Forward(local)
+            return forward(local)
 
     def perform(target, action, apps, **_):
         return Report(done=["kobo: setup ran"], doors=[Door("kobo", "kobo", port, 80)])
@@ -192,9 +217,24 @@ def test_a_finished_install_offers_the_door_and_open_forwards_then_redirects(tmp
     assert site.post("/p/qa/open/litellm", follow_redirects=False).status_code == 404
 
 
+def test_a_forward_that_dies_is_a_stop_even_when_something_answers_on_the_port(tmp_path):
+    """The local port is taken by something else: kubectl's forward exits at
+    once, and whatever answers on the port is not the app."""
+    port = _free_port()
+    site = _site(tmp_path, port, forward=lambda local: _Dead())
+    other = _Forward(port)                                                   # something else holds the port
+    try:
+        r = site.post("/p/qa/open/kobo", follow_redirects=False)
+    finally:
+        other.sock.close()
+    assert r.status_code == 502 and "already in use" in r.text and f"svc/kobo {port}:80" in r.text
+    r = site.post("/p/qa/open/kobo", follow_redirects=False)                 # a dead forward is not kept
+    assert r.status_code == 502 and len(site.forwards) == 2
+
+
 def test_a_door_that_will_not_open_is_a_sentence_with_the_command(tmp_path, monkeypatch):
     port = _free_port()
     site = _site(tmp_path, port)
-    monkeypatch.setattr("stack.ui._port_answers", lambda p, seconds: False)      # nothing ever answers
+    monkeypatch.setattr("stack.ui._port_answers", lambda p, seconds, proc=None: False)      # nothing ever answers
     r = site.post("/p/qa/open/kobo", follow_redirects=False)
     assert r.status_code == 502 and f"kubectl -n kobo port-forward svc/kobo {port}:80" in r.text

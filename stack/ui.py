@@ -129,16 +129,17 @@ def _derived_in_env(profile: Profile) -> dict[str, str]:
     return {k: _envfile.get(text, k) for k in _site.DERIVED_KEYS}
 
 
-def _port_answers(port: int, seconds: float) -> bool:
+def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:
     """True once something accepts a connection on localhost:port, polled for
-    `seconds`: a port-forward takes a moment to bind."""
+    `seconds`: a port-forward takes a moment to bind. Stops early when `proc`
+    (the forward) has exited: nothing is coming."""
     deadline = time.monotonic() + seconds
     while True:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5):
                 return True
         except OSError:
-            if time.monotonic() > deadline:
+            if time.monotonic() > deadline or (proc is not None and proc.poll() is not None):
                 return False
             time.sleep(0.1)
 
@@ -451,7 +452,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 return notice(request, 502, f"could not start the port-forward: {exc}. By hand: {door.command}",
                               title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
             forwards[(name, app_name)] = proc
-        if not _port_answers(local, seconds=8.0):
+        answered = _port_answers(local, seconds=8.0, proc=proc)
+        if proc.poll() is not None:
+            # the forward itself stopped: the port is taken by something else, or
+            # kubectl could not reach the Service. Whatever answers on the port now
+            # is not the app, so this is a stop, not a redirect.
+            forwards.pop((name, app_name), None)
+            return notice(request, 502, f"the port-forward stopped (exit {proc.poll()}): is localhost:{local} already "
+                                        f"in use, or {door.app}'s Service not there? By hand: {door.command}",
+                          title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        if not answered:
             return notice(request, 502, f"nothing answers on localhost:{local} yet; are {door.app}'s pods ready? "
                                         f"By hand: {door.command}",
                           title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
