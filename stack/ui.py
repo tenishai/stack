@@ -124,9 +124,10 @@ def _derived_in_env(profile: Profile) -> dict[str, str]:
         return empty
     try:
         text = p.read_text()
-    except OSError:
+    except (OSError, ValueError):     # unreadable, or not text (UnicodeDecodeError is a ValueError)
         return empty
-    return {k: _envfile.get(text, k) for k in _site.DERIVED_KEYS}
+    # as the shell that sources the file sees each value: `"1"` and `1 ` are 1
+    return {k: _envfile.plain(_envfile.get(text, k)) for k in _site.DERIVED_KEYS}
 
 
 def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:

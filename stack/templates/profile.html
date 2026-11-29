@@ -44,6 +44,11 @@
     {% endif %}
     {% if show_values %}{% include "_values_card.html" %}{% endif %}
     {% if show_card %}
+    {% if gojira_state == "no-cluster" %}
+    {# the state words come first even when the App card stands in for the row #}
+    <p class="err" style="margin:0 0 4px">no cluster yet</p>
+    <p class="muted" style="margin:0 0 10px">{{ gojira_note }}.</p>
+    {% endif %}
     {# Slice 4 (criterion 3): the GitHub App is a pause card. It stands in for the
        Gojira row + the Install Gojira button: nothing is installed until the App
        the install will act as is verified. Done runs the three checks and stores

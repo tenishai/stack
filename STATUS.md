@@ -13,6 +13,12 @@ two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
   Install Gojira button); `profile.html` gains the block. The route itself never needed the
   cluster (install.sh runs terraform first, then get-credentials). docs/install.md step 4
   says so. Tests: `tests/test_no_cluster_yet.py` (4): the two that assert the new state fail at 0ff7f32; the other two (unknown stays unknown without terraform; the route runs from the new state) pass there and guard what must not change.
+  QA (Inkling, black-box on the 9da09d8 archive, brief = the PR's six criteria): 25 probes,
+  22 pass, 3 FOUND, all real and fixed in the next commit: `GOJIRA_TERRAFORM="1"` and `1 `
+  read raw and left the page unknown (`envfile.plain`: the shell's reading of the plain
+  shapes, leading space kept); an env file that is not UTF-8 500'd the page (`ValueError`
+  caught beside `OSError`); the App-card variant of the state never said "no cluster yet"
+  (the words now precede the card). Probe file: 12/25 fail at 0ff7f32, 25/25 pass on the fix.
 - **One press to the end** (2026-11-28, Ember). `model.Setup` (`run`, `restart`) and
   `App.setup` / `App.door` (`<local>:<port>`, `door_ports`); `KubectlClient.exec` (GhCLI-style
   on `KubectlCLI`: `kubectl exec deploy/<app> -- …`, both streams, 600 s, exit code + last

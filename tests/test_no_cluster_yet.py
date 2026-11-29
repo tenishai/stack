@@ -51,3 +51,30 @@ def test_install_gojira_runs_from_no_cluster_yet(tmp_path):
     assert r.status_code == 303
     _wait(site.runner.runs[1])
     assert any("GOJIRA_ENV=" in ln.text for ln in site.runner.runs[1].lines)
+
+
+# --- what the black-box run found on 9da09d8 ---------------------------------------
+
+
+def test_the_knob_is_read_as_the_shell_reads_it(tmp_path):
+    """`GOJIRA_TERRAFORM="1"` and `GOJIRA_TERRAFORM=1 ` are 1 to bash; `= 1` is not."""
+    for value, is_on in (('"1"', True), ("1 ", True), ("'1'", True), (" 1", False), ("true", False)):
+        site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+        _say_terraform(site, terraform=value)
+        page = site.get("/p/prod").text
+        assert ("no cluster yet" in page) is is_on, value
+
+
+def test_an_env_file_that_is_not_text_leaves_the_page_standing(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+    site.env.write_bytes(b"\xff\xfe not text")
+    r = site.get("/p/prod")
+    assert r.status_code == 200 and "Could not read this cluster" in r.text
+
+
+def test_the_card_state_still_says_no_cluster_yet(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True), noapp=True)
+    _say_terraform(site)
+    page = site.get("/p/prod").text
+    assert "no cluster yet" in page and "makes gojira-sandbox in vidios-qa (us-central1)" in page
+    assert 'action="/p/prod/app-card"' in page and "/p/prod/install-gojira" not in page
