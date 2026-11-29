@@ -19,6 +19,11 @@ two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
   `examples/stack.yaml` kobo: `setup: {run: python -m kobo_api.bootstrap, restart: true}`,
   `door: 8090:80`. install.md 5–7 → 5 (one press, what you see incl. kobo's bootstrap and
   Open) + 6 (the acceptance). Tests: `tests/test_setup_and_door.py` (10), all fail at 0ff7f32. A forward that exits (port taken) is a 502 even when something else answers on the port.
+  QA (Inkling, black-box on the 78c0ae6 archive, brief = the PR's ten criteria): 20 probes,
+  17 pass, 3 FOUND — two already fixed in 51dcdbf (not-ready pods still get setup; a dead
+  forward is a stop), the third fixed here: a whitespace-only `setup.run` passed `min_length`
+  and would have run the container's entrypoint; `door:` now takes any `<digits>:<digits>`.
+  Its probe file: 18/20 fail at 0ff7f32, 20/20 pass on the fix.
 - **The page asks four things** (2026-11-28, Ember; Shaz's order: start the UI → env →
   roles → Install Gojira → the apps). `stack/site.py` (new): `fill` (the stack file's
   `{org}` `{project}` `{region}` `{cluster}` tokens, named when missing),

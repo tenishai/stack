@@ -118,8 +118,10 @@ def test_a_door_is_local_and_service_port_and_an_empty_setup_is_refused():
     assert App.model_validate({"name": "a", "repo": "o/a"}).door_ports == (0, 0)
     with pytest.raises(ValueError, match="door"):
         App.model_validate({"name": "a", "repo": "o/a", "door": "8090"})
-    with pytest.raises(ValueError, match="run"):
-        App.model_validate({"name": "a", "repo": "o/a", "setup": {"run": ""}})
+    for run in ("", "   "):                                                  # whitespace is no command either
+        with pytest.raises(ValueError, match="setup.run must be a command"):
+            App.model_validate({"name": "a", "repo": "o/a", "setup": {"run": run}})
+    assert App.model_validate({"name": "a", "repo": "o/a", "door": "9:80"}).door_ports == (9, 80)
 
 
 def test_the_stranger_file_bootstraps_the_room_and_opens_it():

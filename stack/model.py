@@ -24,6 +24,7 @@ Nothing here is a secret: the file names where values live, not what they are.
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 from typing import Literal, cast
 
@@ -92,8 +93,17 @@ class Setup(BaseModel):
     installer runs it on a fresh install and again whenever the app is asked
     for by name."""
 
-    run: str = Field(min_length=1)
+    run: str
     restart: bool = False
+
+    @field_validator("run")
+    @classmethod
+    def _a_command(cls, v: str) -> str:
+        # whitespace splits to no command at all, and `kubectl exec deploy/x --`
+        # with nothing after it would run the container's own entrypoint
+        if not shlex.split(v):
+            raise ValueError("setup.run must be a command, not empty")
+        return v.strip()
 
 
 class App(BaseModel):
@@ -140,7 +150,7 @@ class App(BaseModel):
     # What the operator opens when the install is done: `<local>:<service port>`
     # of the app's Service (named after the app), reached through a port-forward
     # the page or the printed command opens. "8090:80" is http://localhost:8090.
-    door: str = Field(default="", pattern=r"^$|^\d{2,5}:\d{1,5}$")
+    door: str = Field(default="", pattern=r"^$|^\d{1,5}:\d{1,5}$")
 
     @field_validator("configmaps", "secrets", mode="before")
     @classmethod
