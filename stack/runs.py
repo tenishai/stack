@@ -200,6 +200,8 @@ class Run:
     ok: bool | None = None
     lines: list[Line] = field(default_factory=list)
     paused: Pause | None = None
+    # What a finished install offers to open (Report.doors); the page shows a button per door.
+    doors: list = field(default_factory=list)
     # Slice 6 (criterion 7): every line also goes to the run's file, so a restarted
     # `stack ui` shows what completed. Set by the Runner; None for an unkept run.
     sink: Callable[[dict], None] | None = field(default=None, repr=False, compare=False)

@@ -8,6 +8,17 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **One press to the end.** An app's `setup:` (`run:` a command in its pod once the pods
+  are ready, `restart:` after it) is step 10 of an install: kobo's bootstrap
+  (`python -m kobo_api.bootstrap`) makes the org's config repo, buckets and skills repo and
+  seeds the personas, then the room restarts to read them — the two steps install.md 6 left
+  to hand. It runs when the app was not fully up before the run (a fresh install, or a run that failed before it got there) and when the app is installed by name; a rerun of the
+  whole file says "setup skipped". What the command prints is shown (its last lines); a
+  non-zero exit stops the run with them. `door: <local>:<port>` names what the operator
+  opens when the run is done: the run page's **Open** button (and the app's row) port-forwards
+  the Service under `stack ui` and sends the browser there, or says why not with the command
+  to run by hand; `stack install` prints the same command. `examples/stack.yaml` carries both
+  on kobo; install.md's steps 5–7 are one press.
 - **The page asks four things.** A stranger's stack file is no longer copied and edited:
   `examples/stack.yaml` and the kobo template carry `{org}`, `{project}`, `{region}` and
   `{cluster}`, and the profile fills them (`--set name=value` on the command line). The

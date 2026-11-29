@@ -77,6 +77,8 @@ class FakeKubectl:
         self.log_code = log_code
         self.code_after_restart = "FRESH1"
         self.calls: list[str] = []
+        self.exec_output = "org-config repo: done\nskills bucket: done\n"
+        self.exec_fail: str | None = None   # set: every exec raises ToolError with this text
 
     def current_context(self):
         return "fake-context"
@@ -135,6 +137,12 @@ class FakeKubectl:
     def restart(self, ns, deploy):
         self.calls.append(f"restart:{ns}/{deploy}")
         self.log_code = self.code_after_restart
+
+    def exec(self, ns, deploy, args):
+        self.calls.append(f"exec:{ns}/{deploy}:{' '.join(args)}")
+        if self.exec_fail:
+            raise ToolError(self.exec_fail)
+        return self.exec_output
 
     def port_forward(self, ns, target, local, remote):
         raise AssertionError("fakes never port-forward")

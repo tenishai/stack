@@ -6,6 +6,24 @@ the 11 round re-proved the install/check fixes on a real cluster and found
 two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
 
 ## Done
+- **One press to the end** (2026-11-28, Ember). `model.Setup` (`run`, `restart`) and
+  `App.setup` / `App.door` (`<local>:<port>`, `door_ports`); `KubectlClient.exec` (GhCLI-style
+  on `KubectlCLI`: `kubectl exec deploy/<app> -- …`, both streams, 600 s, exit code + last
+  lines on failure; `FakeKubectl.exec` with `exec_output`/`exec_fail`); `Installer.run_setup`
+  (step 10, after cabal's bootstrap: fresh = not all pods ready before the run, or named; skip line
+  otherwise; last 8 printed lines shown; restart → `wait_ready`); `steps.Door` +
+  `Report.doors` + a note per door at the end of `install`; `Run.doors`; UI
+  `POST /p/{name}/open/{app}` (one forward per (profile, app) held by the process, reused
+  while alive, `_port_answers` 8 s, 502 with the command otherwise) + a card per door on a
+  finished run page + an Open button on the app's row; CLI prints `open <app>: <command>`.
+  `examples/stack.yaml` kobo: `setup: {run: python -m kobo_api.bootstrap, restart: true}`,
+  `door: 8090:80`. install.md 5–7 → 5 (one press, what you see incl. kobo's bootstrap and
+  Open) + 6 (the acceptance). Tests: `tests/test_setup_and_door.py` (10), all fail at 0ff7f32. A forward that exits (port taken) is a 502 even when something else answers on the port.
+  QA (Inkling, black-box on the 78c0ae6 archive, brief = the PR's ten criteria): 20 probes,
+  17 pass, 3 FOUND — two already fixed in 51dcdbf (not-ready pods still get setup; a dead
+  forward is a stop), the third fixed here: a whitespace-only `setup.run` passed `min_length`
+  and would have run the container's entrypoint; `door:` now takes any `<digits>:<digits>`.
+  Its probe file: 18/20 fail at 0ff7f32, 20/20 pass on the fix.
 - **The page asks four things** (2026-11-28, Ember; Shaz's order: start the UI → env →
   roles → Install Gojira → the apps). `stack/site.py` (new): `fill` (the stack file's
   `{org}` `{project}` `{region}` `{cluster}` tokens, named when missing),
@@ -420,9 +438,6 @@ Criterion 1 (the env-file form, slice 2) is accepted in note 07. Slice 3
 - Criteria 8 and 9 are checked at every slice.
 
 ## Next
-- One press for the whole file (the apps in order after the cluster is registered), with
-  kobo's bootstrap (`python -m kobo_api.bootstrap` in the pod) and restart as the last two
-  steps and the room's port-forward on the done page (install.md 5–7 by hand today).
 - The page before a cluster exists: `gojira_state` is "unknown" when the kubeconfig has no
   context yet, so the App card and Install Gojira are not offered though terraform would make
   the cluster; a "no cluster yet" state that offers Install Gojira when the env file says

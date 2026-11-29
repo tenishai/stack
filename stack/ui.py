@@ -10,9 +10,12 @@ Served on localhost only: one operator, their machine, their credentials.
 
 from __future__ import annotations
 
+import socket
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -25,7 +28,7 @@ from stack import site as _site
 from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, ToolError, tool_env
 from stack.model import Stack, reason
 from stack.profiles import Profile, Profiles
-from stack.steps import ref_parts
+from stack.steps import Door, ref_parts
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -124,6 +127,21 @@ def _derived_in_env(profile: Profile) -> dict[str, str]:
     except OSError:
         return empty
     return {k: _envfile.get(text, k) for k in _site.DERIVED_KEYS}
+
+
+def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:
+    """True once something accepts a connection on localhost:port, polled for
+    `seconds`: a port-forward takes a moment to bind. Stops early when `proc`
+    (the forward) has exited: nothing is coming."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return True
+        except OSError:
+            if time.monotonic() > deadline or (proc is not None and proc.poll() is not None):
+                return False
+            time.sleep(0.1)
 
 
 def _app_usable(app_id: str, app_pem: str) -> bool:
@@ -399,9 +417,55 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             # The press is the review: PRs this run opens on the install's own repos are merged by it.
             report = perform(target, "install", apps, merge_setup_prs=True, merge_pins=True, say=run.say,
                              on_pause=on_pause, on_resume=on_resume)
+            run.doors = list(report.doors)   # what to open now: a button per door on the run page
             run.add("ok", f"done: {len(report.done)} steps")
 
         return _started(request, runner.start(name, "install", ", ".join(apps) or "every app", work))
+
+    # The doors this process holds open: one port-forward per (profile, app),
+    # started by the Open button, reused while it lives. They die with `stack ui`.
+    forwards: dict[tuple[str, str], Any] = {}
+
+    @app.post("/p/{name}/open/{app_name}")
+    def open_door(name: str, app_name: str, request: Request):
+        """The Open button (install.md step 5): start the port-forward the app's
+        `door:` names, wait until the local port answers, and send the browser
+        there. A forward that will not open is a sentence with the command to run
+        by hand, not a dead tab. Nothing is written anywhere."""
+        profile = load_profile(name)
+        if profile is None:
+            return notice(request, 404, f"no profile {name!r}", title="No such profile", link="/", link_text="Profiles")
+        stack, error = stack_or_error(profile)
+        if stack is None:
+            return notice(request, 422, error, link=f"/p/{name}", link_text=f"Back to {name}")
+        target_app = next((a for a in stack.apps if a.name == app_name), None)
+        if target_app is None or not target_app.door:
+            return notice(request, 404, f"{app_name} has no door: in the stack file", title="Nothing to open",
+                          link=f"/p/{name}", link_text=f"Back to {name}")
+        local, remote = target_app.door_ports
+        door = Door(target_app.name, target_app.namespace, local, remote)
+        proc = forwards.get((name, app_name))
+        if proc is None or proc.poll() is not None:     # not started, or died
+            try:
+                proc = kubectl(env=profile.target().env).port_forward(door.namespace, f"svc/{door.app}", local, remote)
+            except ToolError as exc:
+                return notice(request, 502, f"could not start the port-forward: {exc}. By hand: {door.command}",
+                              title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+            forwards[(name, app_name)] = proc
+        answered = _port_answers(local, seconds=8.0, proc=proc)
+        if proc.poll() is not None:
+            # the forward itself stopped: the port is taken by something else, or
+            # kubectl could not reach the Service. Whatever answers on the port now
+            # is not the app, so this is a stop, not a redirect.
+            forwards.pop((name, app_name), None)
+            return notice(request, 502, f"the port-forward stopped (exit {proc.poll()}): is localhost:{local} already "
+                                        f"in use, or {door.app}'s Service not there? By hand: {door.command}",
+                          title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        if not answered:
+            return notice(request, 502, f"nothing answers on localhost:{local} yet; are {door.app}'s pods ready? "
+                                        f"By hand: {door.command}",
+                          title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        return RedirectResponse(door.url, status_code=303)
 
     @app.get("/p/{name}/env", response_class=HTMLResponse)
     def env_page(name: str, request: Request):
