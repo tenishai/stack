@@ -1,0 +1,53 @@
+"""The page before a cluster exists (STATUS Next after #31): a kubeconfig with
+nothing to read was "unknown" — no App card, no Install Gojira — though
+terraform would make the cluster. When the env file says GOJIRA_TERRAFORM=1 and
+names a CLUSTER, the page says "no cluster yet", names what the install makes,
+and offers the card or the button. Every test here fails at 0ff7f32."""
+
+from tests.test_install_gojira import _fake_install, _k8s, _site, _wait
+
+
+def _say_terraform(site, *, project="vidios-qa", region="us-central1", cluster="gojira-sandbox", terraform="1"):
+    lines = [ln for ln in site.env.read_text().splitlines()
+             if not ln.startswith(("PROJECT=", "CLUSTER=", "REGION=", "GOJIRA_TERRAFORM="))]
+    lines += [f"PROJECT={project}", f"REGION={region}", f"CLUSTER={cluster}", f"GOJIRA_TERRAFORM={terraform}"]
+    site.env.write_text("\n".join(lines) + "\n")
+
+
+def test_an_unreadable_cluster_with_terraform_in_the_env_file_is_no_cluster_yet(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+    _say_terraform(site)
+    page = site.get("/p/prod").text
+    assert "no cluster yet" in page
+    assert "makes gojira-sandbox in vidios-qa (us-central1)" in page          # what the press will do
+    assert 'action="/p/prod/install-gojira"' in page and "Install Gojira" in page
+    assert "The install is not offered" not in page
+
+
+def test_without_terraform_in_the_env_file_it_stays_unknown(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+    _say_terraform(site, terraform="")
+    page = site.get("/p/prod").text
+    assert "Could not read this cluster" in page and "no cluster yet" not in page
+    assert "/p/prod/install-gojira" not in page
+    _say_terraform(site, cluster="")                                          # terraform on, but no cluster named
+    page = site.get("/p/prod").text
+    assert "no cluster yet" not in page and "/p/prod/install-gojira" not in page
+
+
+def test_no_cluster_yet_shows_the_app_card_first_when_the_app_is_not_set_up(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True), noapp=True)
+    _say_terraform(site)
+    page = site.get("/p/prod").text
+    assert 'action="/p/prod/app-card"' in page                                # the App gate still comes first
+    assert "/p/prod/install-gojira" not in page
+
+
+def test_install_gojira_runs_from_no_cluster_yet(tmp_path):
+    """The route never needed the cluster: install.sh runs terraform first."""
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+    _say_terraform(site)
+    r = site.post("/p/prod/install-gojira", follow_redirects=False)
+    assert r.status_code == 303
+    _wait(site.runner.runs[1])
+    assert any("GOJIRA_ENV=" in ln.text for ln in site.runner.runs[1].lines)

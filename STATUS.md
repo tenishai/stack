@@ -6,6 +6,13 @@ the 11 round re-proved the install/check fixes on a real cluster and found
 two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
 
 ## Done
+- **No cluster yet** (2026-11-28, Ember). `stack/ui.py` profile_page: when kubectl cannot
+  read the cluster (state unknown) and `_derived_in_env` shows `GOJIRA_TERRAFORM=1` with a
+  `CLUSTER`, the state is `no-cluster`: the note names the project/region/cluster the install
+  makes; `show_card` already covers it (the App card when the App is not usable, else the
+  Install Gojira button); `profile.html` gains the block. The route itself never needed the
+  cluster (install.sh runs terraform first, then get-credentials). docs/install.md step 4
+  says so. Tests: `tests/test_no_cluster_yet.py` (4): the two that assert the new state fail at 0ff7f32; the other two (unknown stays unknown without terraform; the route runs from the new state) pass there and guard what must not change.
 - **One press to the end** (2026-11-28, Ember). `model.Setup` (`run`, `restart`) and
   `App.setup` / `App.door` (`<local>:<port>`, `door_ports`); `KubectlClient.exec` (GhCLI-style
   on `KubectlCLI`: `kubectl exec deploy/<app> -- …`, both streams, 600 s, exit code + last
@@ -438,10 +445,6 @@ Criterion 1 (the env-file form, slice 2) is accepted in note 07. Slice 3
 - Criteria 8 and 9 are checked at every slice.
 
 ## Next
-- The page before a cluster exists: `gojira_state` is "unknown" when the kubeconfig has no
-  context yet, so the App card and Install Gojira are not offered though terraform would make
-  the cluster; a "no cluster yet" state that offers Install Gojira when the env file says
-  `GOJIRA_TERRAFORM=1`.
 - The GitHub App from a manifest (two clicks: Create on GitHub, Install) in place of the
   card's typed id and pem path; `installation_id` already reads the installation.
 - Drop `cbl`: cabal's login and mint over its HTTP API.

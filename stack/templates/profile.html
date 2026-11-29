@@ -116,6 +116,21 @@
       <p class="muted" style="margin:0">Set the profile's Gojira checkout (Profile settings) to install.</p>
       {% endif %}
     </div>
+    {% elif gojira_state == "no-cluster" %}
+    <div class="gojira-empty">
+      <p class="err" style="margin:0 0 6px">no cluster yet</p>
+      <p class="muted" style="margin:0 0 6px">{{ gojira_note }}.</p>
+      {% if profile.env_file and profile.gojira_repo %}
+      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
+        <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
+        <span class="muted">runs the checkout's scripts/install.sh under the env file, as a run: terraform first (about ten minutes), then Gojira</span>
+      </form>
+      {% elif not profile.env_file %}
+      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
+      {% else %}
+      <p class="muted" style="margin:0">Set the profile's Gojira checkout (Profile settings) to install.</p>
+      {% endif %}
+    </div>
     {% elif gojira_state == "unknown" %}
     <div class="gojira-empty">
       <p class="err" style="margin:0">{{ gojira_note }}</p>

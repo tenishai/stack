@@ -8,6 +8,12 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **The page before a cluster exists.** A kubeconfig with nothing to read used to be
+  "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
+  the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
+  yet", names the project, region and cluster the install will make, and offers the App card
+  and Install Gojira. A cluster the page cannot read whose env file does not say terraform
+  stays unknown and offers nothing, as before.
 - **One press to the end.** An app's `setup:` (`run:` a command in its pod once the pods
   are ready, `restart:` after it) is step 10 of an install: kobo's bootstrap
   (`python -m kobo_api.bootstrap`) makes the org's config repo, buckets and skills repo and
