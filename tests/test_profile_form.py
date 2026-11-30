@@ -37,10 +37,11 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert f'<option value="{GKE}">' in page and '<option value="kind-kind">' in page
     assert 'name="stack_file"' not in page                   # the shipped stack file is read, not shown
     assert 'name="env_file"' not in page                     # the env file lives under the name, unasked
+    assert 'name="kubeconfig"' not in page                   # the kubeconfig follows the cluster pick, unasked
     assert 'value="me@example.com"' in page                  # the one account gcloud knows
     assert "Building the apps from source" in page           # --repos is folded away
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
-    for line in ("A short word for this install", "need not exist", "The account gcloud is logged in as"):
+    for line in ("A short word for this install", "The account gcloud is logged in as"):
         assert line in page
     assert 'name="cbl"' not in page                          # cabal is spoken to over HTTP; no binary to name
 
@@ -55,8 +56,9 @@ def test_a_name_alone_makes_a_profile_on_the_shipped_file_with_an_env_file_under
     saved = site.profiles_path.read_text()
     assert f"stack_file: {SHIPPED}" in saved
     assert "env_file: ~/.config/stack/sandbox/gojira.env" in saved
+    assert "kubeconfig: ~/.kube-sandbox/config" in saved        # a new cluster gets a kubeconfig of its own
     settings = site.get("/p/sandbox").text
-    assert 'name="stack_file"' in settings and 'name="env_file"' in settings
+    assert 'name="stack_file"' in settings and 'name="env_file"' in settings and 'name="kubeconfig"' in settings
     site.post("/profiles", data={"name": "own", "stack_file": str(SHIPPED), "env_file": "~/elsewhere/gojira.env"})
     assert "env_file: ~/elsewhere/gojira.env" in site.profiles_path.read_text()   # a typed path wins
 
@@ -68,6 +70,7 @@ def test_picking_a_gke_cluster_fills_the_three_it_names(tmp_path):
     assert r.status_code == 303
     saved = site.profiles_path.read_text()
     assert "gcp_project: acme-agents" in saved and "region: us-central1" in saved and "cluster: gojira-sandbox" in saved
+    assert "kubeconfig: ~/.kube/config" in saved                 # a known cluster: the machine's own kubeconfig
     assert "org:" not in saved or "org: ''" in saved          # the org is still the person's to say
     page = site.get("/p/sandbox").text
     assert 'value="acme-agents"' in page and 'value="gojira-sandbox"' in page   # the card shows them filled

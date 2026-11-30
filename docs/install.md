@@ -44,14 +44,14 @@ uv venv .venv && uv sync --locked --extra ui
 ```
 
 `localhost:8097`. Add a profile: a name, and leave the cluster on "a new
-cluster: this install makes it". The two other boxes are prefilled and say
-what they are: a kubeconfig of this install's own (`~/.kube-<name>/config`,
-written when the cluster exists) and your Google account (the one gcloud is
-logged in as; a pick when there are several). Nothing else is asked. The
-profile reads the stack file that ships with the installer
-(`examples/stack.yaml`, the list of apps and their images; nothing in it is
-edited) and writes Gojira's values to `~/.config/stack/<name>/gojira.env`;
-Profile settings can name other files later. Adding the profile fetches the
+cluster: this install makes it". The one other box, your Google account, is
+prefilled with the one gcloud is logged in as (a pick when there are several).
+Nothing else is asked. The profile reads the stack file that ships with the
+installer (`examples/stack.yaml`, the list of apps and their images; nothing in
+it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
+and keeps the new cluster's address in a kubeconfig of its own
+(`~/.kube-<name>/config`, written when the cluster exists) so it stays out of
+your other kubectl work; Profile settings can name other files later. Adding the profile fetches the
 Gojira release the stack file names (`gojira.version`) into
 `~/.cache/stack/gojira/<version>`: that is where Install Gojira runs from, and
 nothing is cloned by hand. Picking an existing GKE cluster instead fills its

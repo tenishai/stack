@@ -70,6 +70,18 @@ def default_env_file(name: str) -> str:
     return f"~/.config/stack/{name}/gojira.env"
 
 
+def default_kubeconfig() -> str:
+    """The kubeconfig kubectl reads on this machine: $KUBECONFIG's first entry
+    or ~/.kube/config. A profile on a cluster that file already knows uses it."""
+    return os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
+
+
+def new_cluster_kubeconfig(name: str) -> str:
+    """A kubeconfig of the install's own for a cluster it makes, so the new
+    cluster stays out of the person's other kubectl work."""
+    return f"~/.kube-{name}/config"
+
+
 def gojira_cache(version: str) -> Path:
     """Where a fetched Gojira release lives on this machine."""
     return Path(os.environ.get("STACK_CACHE", "~/.cache/stack")).expanduser() / "gojira" / version
@@ -302,7 +314,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         kubeconfig knows, and the accounts gcloud is logged in as. Each is a
         prefill or a pick, never a requirement; a missing tool is an empty
         list, not a page that breaks."""
-        kc = os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
+        kc = default_kubeconfig()
         try:
             contexts = kubectl(env={}).list_contexts()
         except Exception:
@@ -337,14 +349,17 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         m = re.fullmatch(r"gke_([^_]+)_([^_]+)_(.+)", context.strip())
         if m:
             gcp_project, region, cluster = gcp_project or m[1], region or m[2], cluster or m[3]
-        # The add form asks neither path: the stack file is the one that ships
-        # with the installer and the env file lives under the profile's name.
-        # Profile settings may name others; a typed value wins.
+        # The add form asks for no path: the stack file is the one that ships
+        # with the installer, the env file lives under the profile's name, and
+        # the kubeconfig is the machine's own for a cluster it already knows or
+        # a file of the install's own for a cluster it makes. Profile settings
+        # may name others; a typed value wins.
         name = name.strip()
         stack_file = stack_file.strip() or shipped_stack_file()
         env_file = env_file.strip() or default_env_file(name)
+        kubeconfig = kubeconfig.strip() or (default_kubeconfig() if context.strip() else new_cluster_kubeconfig(name))
         try:
-            profile = Profile(name=name, stack_file=stack_file, kubeconfig=kubeconfig.strip(),
+            profile = Profile(name=name, stack_file=stack_file, kubeconfig=kubeconfig,
                               cloud_account=cloud_account.strip(), repos=repos.strip(),
                               env_file=env_file, gojira_repo=gojira_repo.strip(),
                               org=org.strip(), gcp_project=gcp_project.strip(), region=region.strip(),

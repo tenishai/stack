@@ -15,6 +15,10 @@ from stack.ui import make_app
 
 ROOT = Path(__file__).parent.parent
 DOGFOOD = ROOT / "examples" / "dogfood.yaml"
+# A kubeconfig path that exists on no machine: kubectl fails at once. The tests
+# must never read the operator's own kubeconfigs (a dead cluster in one of them
+# hung two of these tests for a minute each).
+KUBE = "~/.kube-dogfood-test/config"
 
 
 def _wait(run, seconds=10):
@@ -48,7 +52,7 @@ def site(tmp_path):
 
 
 def _add(site, **fields):
-    form = {"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": "~/.kube-dogfood/config",
+    form = {"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": KUBE,
             "cloud_account": "me@example.com", **fields}
     return site.post("/profiles", data=form, follow_redirects=False)
 
@@ -64,7 +68,7 @@ def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
     assert page.index("Run check") < page.index("Releases") < page.index("Install all 4</button>")   # the page's order
     assert 'class="env-dev"' in page and 'rail-idle' in page and "not checked" in page
     saved = site.profiles_path.read_text()
-    assert "kubeconfig: ~/.kube-dogfood/config" in saved and "me@example.com" in saved
+    assert f"kubeconfig: {KUBE}" in saved and "me@example.com" in saved
     assert 'class="env">dev</span>' in site.get("/").text   # the list wears each install's environment
     # a bad name is refused on the page, not with a traceback
     assert site.post("/profiles", data={"name": "my prod", "stack_file": "x.yaml"}).status_code == 422
@@ -84,7 +88,7 @@ def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
     assert merge is True and pins is True            # the press is the review
     assert target.stack_file == DOGFOOD
     assert target.env["CLOUDSDK_CORE_ACCOUNT"] == "me@example.com"
-    assert target.env["KUBECONFIG"].endswith(".kube-dogfood/config") and "~" not in target.env["KUBECONFIG"]
+    assert target.env["KUBECONFIG"].endswith(".kube-dogfood-test/config") and "~" not in target.env["KUBECONFIG"]
     page = site.get("/runs/1").text
     assert "b-failed" in page and "rail-fail" in page
     assert '<div class="line head"><span class="text">litellm</span>' in page
@@ -240,7 +244,8 @@ def test_a_missing_file_is_a_pause_card_and_done_resumes(tmp_path):
 
     runner = Runner()
     site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
-    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD)})
+    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD),
+                                 "kubeconfig": KUBE})
     site.post("/p/dogfood/install", data={"apps": ["kobo"]}, follow_redirects=False)
     run = runner.runs[1]
     for _ in range(200):

@@ -160,9 +160,10 @@ carries the old contract sha); the provision that follows regenerates it.
 The same files behind buttons (stack#12). A **profile** is one install: a
 name and paths — the stack file (the one that ships with the installer unless
 its settings say otherwise), the env file Gojira's values go to
-(`~/.config/stack/<name>/gojira.env`), and the kubeconfig and cloud account
-every call is pinned to, so nothing depends on a shell export (the
-wrong-context class of accident lives entirely in the shell). The list is
+(`~/.config/stack/<name>/gojira.env`), and the kubeconfig (the machine's own
+for a cluster it knows, `~/.kube-<name>/config` for one the install makes) and
+cloud account every call is pinned to, so nothing depends on a shell export
+(the wrong-context class of accident lives entirely in the shell). The list is
 `~/.config/stack/profiles.yaml`, or `$STACK_PROFILES`; it holds paths, never
 contents. A profile's page shows what its stack file says, and its buttons:
 

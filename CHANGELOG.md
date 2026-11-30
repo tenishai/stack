@@ -19,8 +19,10 @@ releases yet; everything is under Unreleased.
   add form (the profile page's card asks them) and stay on the settings form. The stack file
   and the env file are not asked at all (the stranger: why look at a list I cannot edit, and
   does it matter where the env file goes? It does not): a new profile reads the shipped
-  `examples/stack.yaml` and writes `~/.config/stack/<name>/gojira.env`; Profile settings
-  still name other files.
+  `examples/stack.yaml` and writes `~/.config/stack/<name>/gojira.env`; nor is the kubeconfig:
+  the machine's own for a cluster it already knows, `~/.kube-<name>/config` for one the
+  install makes. Profile settings still name other files. The add form is Name, Cluster,
+  Google account.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster

@@ -133,9 +133,13 @@ def test_env_page_without_an_env_file_says_so(site):
 
 
 def test_env_page_without_kubeconfig_says_so(site, tmp_path):
-    # no kubeconfig pinned: the CLUSTER pick is a note, not a silent empty
+    # no kubeconfig pinned (an older profiles file; the add form gives every new
+    # profile one): the CLUSTER pick is a note, not a silent empty
     site.post("/profiles", data={"name": "naked", "stack_file": str(tmp_path / "x.yaml"),
                                  "env_file": str(site.env)})
+    book = Profiles.load(site.profiles_path)
+    book.put(book.get("naked").model_copy(update={"kubeconfig": ""}))
+    book.save(site.profiles_path)
     page = site.get("/p/naked/env").text
     assert "no kubeconfig" in page
 
