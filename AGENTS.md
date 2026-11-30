@@ -34,6 +34,10 @@ refuse (a `pyjwt[crypto]` added without it would have made this command fail).
 ## Rules
 
 - Sign off every commit: `git commit -s` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- When Q, the local pi agent, co-authors a commit, the trailer is
+  `Co-authored-by: Q <q@Qaf>`. Never a `users.noreply.github.com` address: GitHub
+  resolves those to whichever account owns the login, and `q@users.noreply.github.com`
+  credited a stranger on ten commits.
 - Stage files by path. `*.pem`, `*-token`, `*.env`, `.generated/`, `.cabal-home/`
   and agent session notes (`CLAUDE.local.md`, `scratch*`) are gitignored local
   files; never commit them.
