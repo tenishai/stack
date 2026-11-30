@@ -2,10 +2,14 @@
 and explained (the stranger run, 2026-11-30: twelve boxes labelled with flag
 names and our own paths, and nothing on the page saying what any of them was)."""
 
+import os
+import stat
+import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from stack.clients import KubectlCLI
 from stack.runs import Runner
 from stack.ui import make_app
 from tests.fakes import FakeGcloud, FakeKubectl
@@ -74,3 +78,19 @@ def test_a_machine_without_kubectl_or_gcloud_still_renders_the_form(tmp_path):
                    kubectl=missing, gcloud=missing)
     page = TestClient(app).get("/").text
     assert "a new cluster: this install makes it" in page and 'name="cloud_account"' in page
+
+
+def test_the_current_context_is_listed_by_name_not_as_a_star(tmp_path, monkeypatch):
+    """kubectl's table marks the current context with `*`; the pick must carry
+    its name (the live form offered a cluster called "*")."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    script = "#!/bin/bash\n"
+    script += 'if [[ "$*" == *"-o name"* ]]; then printf \'gke_a_r_one\\ngke_a_r_two\\n\'; exit 0; fi\n'
+    script += 'if [[ "$*" == *"get-contexts"* ]]; then '
+    script += "printf 'CURRENT   NAME          CLUSTER   AUTHINFO\\n*         gke_a_r_one   c1        u1\\n          gke_a_r_two   c2        u2\\n'; exit 0; fi\n"
+    script += "exit 0\n"
+    (bindir / "kubectl").write_text(script)
+    (bindir / "kubectl").chmod((bindir / "kubectl").stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.path.dirname(sys.executable)}")
+    assert KubectlCLI(env={}).list_contexts() == ["gke_a_r_one", "gke_a_r_two"]

@@ -98,3 +98,10 @@ releases yet; everything is under Unreleased.
   <file> [app…]`. (#10, #14, #15)
 - Preflight: refuse a kube context without a Gojira; retry a failed provision;
   open the cabal tunnel on demand; watch the dispatched run. (#4, #6, #8)
+
+### Fixed
+
+- **The current kube context was offered as `*`.** `list_contexts` read the first column of
+  kubectl's table, where the current context is marked with a star; it reads `-o name` now.
+  Both picks (the env form's CLUSTER and the new add-profile form) carried it.
+
