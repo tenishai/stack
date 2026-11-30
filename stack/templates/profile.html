@@ -163,7 +163,7 @@
       <tbody>
       {% for a in stack.apps %}
       <tr>
-        <td class="app">{{ a.name }}{% if a.bootstrap %} <span class="badge b-info" title="This stack bootstraps {{ a.bootstrap }} (uses cbl)">bootstrap</span>{% endif %}
+        <td class="app">{{ a.name }}{% if a.bootstrap %} <span class="badge b-info" title="This stack bootstraps {{ a.bootstrap }}: the run logs in to it and mints the tokens the later apps hold">bootstrap</span>{% endif %}
           {% if a.door %}<form method="post" action="/p/{{ profile.name }}/open/{{ a.name }}" class="inline" target="_blank" style="display:inline;margin-left:6px"><button type="submit" class="quiet" title="port-forward to its Service on this machine and open it">Open</button></form>{% endif %}</td>
         <td class="repo mono">{{ a.connected_repo }}{% if a.deploy_repo %}<span class="src">from {{ a.repo }}</span>{% endif %}</td>
         {% if a.image %}{% set tag, digest = a.image | image_parts %}

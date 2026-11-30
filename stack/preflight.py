@@ -76,14 +76,6 @@ def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None]
         out.append(Check(tool, "ok", path or "") if path
                    else Check(tool, "fail", f"{tool} is not on PATH"
                               + (" (brew install crane); upgrades copy images with it" if tool == "crane" else "")))
-    if any(a.bootstrap == "cabal" for a in stack.apps):
-        if not target.cbl:
-            out.append(Check("cbl", "fail", "this stack bootstraps cabal: the profile needs the path to a cbl "
-                                            "(cabal's own venv, .venv/bin/cbl)"))
-        elif not Path(target.cbl).exists():
-            out.append(Check("cbl", "fail", f"no such file: {target.cbl}"))
-        else:
-            out.append(Check("cbl", "ok", target.cbl))
     return out
 
 

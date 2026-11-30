@@ -563,7 +563,7 @@ class Installer:
         what the log shows from the last few minutes, and on a miss or a
         refusal the deployment is restarted once for a fresh one."""
         if self.c.cabal is None:
-            raise ToolError("no cabal client configured (cbl)")
+            raise ToolError("no cabal client configured")
         code = self.c.kubectl.logs_grep(app.namespace, app.name, BOOTSTRAP_CODE, since="4m")
         if code:
             try:

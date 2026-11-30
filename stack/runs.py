@@ -2,12 +2,12 @@
 
 `perform` is what `stack install` and `stack upgrade` do once the arguments
 are parsed: open the hands on the install (kubectl on the pinned context,
-Gojira through its port-forward, gh, crane, cbl), run the steps, report
+Gojira through its port-forward, gh, crane, cabal over HTTP), run the steps, report
 through `say`. The CLI prints each line; the UI keeps them in a `Run` and
 shows them while they happen.
 
 A `Target` is what a command line and a profile both reduce to: the stack
-file, where the repo clones and `cbl` are, and the environment every tool
+file, where the repo clones are, and the environment every tool
 call is pinned to (KUBECONFIG, CLOUDSDK_CORE_ACCOUNT). Runs happen one at a
 time — one operator, one machine — and live in memory: `stack ui` restarted
 forgets them, the cluster and the repos remember.
@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from stack.clients import CblCLI, CraneCLI, CraneClient, GhCLI, HttpGojira, KubectlCLI, ToolError
+from stack.clients import CraneCLI, CraneClient, GhCLI, HttpCabal, HttpGojira, KubectlCLI, ToolError
 from stack.model import App, Stack, reason
 from stack.steps import Clients, Installer, Options, Report, ref_parts
 
@@ -36,7 +36,6 @@ VERSION_TAG = re.compile(r"v?\d+(\.\d+)+")
 class Target:
     stack_file: Path
     repos: Path | None = None       # default: the stack file's directory
-    cbl: str = ""
     cabal_port: int = 17497
     env: dict[str, str] = field(default_factory=dict)
     values: dict[str, str] = field(default_factory=dict)   # org/project/region/cluster: fill the stack file's tokens
@@ -100,11 +99,8 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
                 and not any(x.needs_cabal() for x in stack.apps if x.name in apps):
             cabal_app = None  # the named apps neither are cabal nor mint on it
         if cabal_app is not None:
-            if not target.cbl:
-                raise ToolError("this stack bootstraps cabal: pass --cbl <path to cbl> (or STACK_CBL)")
             ns, svc, port = cabal_app.namespace, f"svc/{cabal_app.name}", target.cabal_port
-            cabal = CblCLI(target.cbl, f"http://127.0.0.1:{port}", str(target.stack_file.parent / ".cabal-home"),
-                           forward=lambda: kubectl.port_forward(ns, svc, port, 80), env=env)
+            cabal = HttpCabal(f"http://127.0.0.1:{port}", forward=lambda: kubectl.port_forward(ns, svc, port, 80))
         clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), cabal=cabal)
         opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root,
                        merge_setup_prs=merge_setup_prs, say=say, on_pause=pause_cb, on_resume=resume_cb,

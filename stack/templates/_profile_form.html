@@ -38,9 +38,6 @@
   <div class="row">
     <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file if p else '' }}" placeholder="~/.config/stack/<name>/gojira.env">
       <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). It need not exist.</p></div>
-    <div><label>cbl</label><input type="text" name="cbl" value="{{ p.cbl if p else '' }}" placeholder="~/cabal/.venv/bin/cbl">
-      <p class="doc">cabal's command-line client; the install logs in to cabal with it once. From a checkout of tenishai/cabal:
-        <span class="mono">uv venv .venv && uv sync</span>, then <span class="mono">.venv/bin/cbl</span>.</p></div>
   </div>
   {% if p %}
   <div class="row">

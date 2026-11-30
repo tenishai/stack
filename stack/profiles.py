@@ -3,7 +3,7 @@
 A profile is a name and pointers. The stack file stays the truth about the
 install; the profile adds what the shell used to carry and strangers got
 wrong — which kubeconfig, which cloud account, where the repo clones and the
-`cbl` binary are — so every tool call is made with those pinned and nothing
+clones are — so every tool call is made with those pinned and nothing
 depends on an export. The list lives in one small YAML file of the
 operator's own (`~/.config/stack/profiles.yaml`, or $STACK_PROFILES).
 Nothing in it is secret: paths, never contents.
@@ -32,7 +32,7 @@ class Profile(BaseModel):
     kubeconfig: str = ""      # KUBECONFIG for every kubectl call; empty = the operator's default
     cloud_account: str = ""   # CLOUDSDK_CORE_ACCOUNT for gcloud-backed calls (kubectl's auth plugin)
     repos: str = ""           # clones of the apps' upstream repos (--repos); empty = the stack file's dir
-    cbl: str = ""             # the cabal CLI, for a stack that bootstraps cabal (--cbl)
+    cbl: str = ""             # no longer used (cabal is spoken to over HTTP); kept so older profiles files still load
     env_file: str = ""        # the install's gojira.env; recorded now, used by the install flow (#12 increment 2)
     gojira_repo: str = ""     # the profile's Gojira checkout (Install Gojira runs its scripts/install.sh); empty = the repos dir's gojira clone
     # The four things the install is told (stack.site): they fill the stack
@@ -69,7 +69,6 @@ class Profile(BaseModel):
         return Target(
             stack_file=Path(self.stack_file).expanduser(),
             repos=Path(self.repos).expanduser() if self.repos else None,
-            cbl=str(Path(self.cbl).expanduser()) if self.cbl else "",
             env=self.env(),
             values=self.values(),
             env_file=Path(self.env_file).expanduser() if self.env_file else None,

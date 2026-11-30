@@ -39,8 +39,9 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert 'value="me@example.com"' in page                  # the one account gcloud knows
     assert "Building the apps from source" in page           # --repos is folded away
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
-    for line in ("A short word for this install", "need not exist", "cabal's command-line client"):
+    for line in ("A short word for this install", "need not exist", "The account gcloud is logged in as"):
         assert line in page
+    assert 'name="cbl"' not in page                          # cabal is spoken to over HTTP; no binary to name
 
 
 def test_picking_a_gke_cluster_fills_the_three_it_names(tmp_path):

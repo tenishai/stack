@@ -262,7 +262,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
     @app.post("/profiles")
     def save_profile(request: Request, name: str = Form(), stack_file: str = Form(),
                      kubeconfig: str = Form(""), cloud_account: str = Form(""), repos: str = Form(""),
-                     cbl: str = Form(""), env_file: str = Form(""), gojira_repo: str = Form(""),
+                     env_file: str = Form(""), gojira_repo: str = Form(""),
                      org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form(""),
                      context: str = Form("")):
         # A GKE context picked on the add form names three of the four things
@@ -272,7 +272,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             gcp_project, region, cluster = gcp_project or m[1], region or m[2], cluster or m[3]
         try:
             profile = Profile(name=name.strip(), stack_file=stack_file.strip(), kubeconfig=kubeconfig.strip(),
-                              cloud_account=cloud_account.strip(), repos=repos.strip(), cbl=cbl.strip(),
+                              cloud_account=cloud_account.strip(), repos=repos.strip(),
                               env_file=env_file.strip(), gojira_repo=gojira_repo.strip(),
                               org=org.strip(), gcp_project=gcp_project.strip(), region=region.strip(),
                               cluster=cluster.strip())

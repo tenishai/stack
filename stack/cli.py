@@ -12,7 +12,7 @@ A stack file may carry the tokens {org} {project} {region} {cluster}
 (examples/stack.yaml does): --set fills them, or the profile does in the UI.
 
 Needs on PATH: kubectl (on the install's context), gh (logged in), and for a
-stack with `bootstrap: cabal`, a `cbl` (--cbl, or $STACK_CBL). Repos named
+Repos named
 in `cluster_objects` are expected under --repos (default: the stack file's
 directory), cloned by you.
 """
@@ -58,7 +58,6 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--merge-setup-prs", action="store_true",
                    help="merge every setup PR yourself (a first install of repos you own)")
     s.add_argument("--repos", default="", help="directory holding clones of the apps' repos")
-    s.add_argument("--cbl", default=os.environ.get("STACK_CBL", ""), help="path to a cbl binary")
     s.add_argument("--cabal-port", type=int, default=17497)
     s.add_argument("-v", "--verbose", action="store_true")
     s = sub.choices["upgrade"]
@@ -106,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
     env_file = Path(a.env_file).expanduser() if getattr(a, "env_file", "") else None
     target = Target(stack_file=path, repos=Path(a.repos).expanduser() if getattr(a, "repos", "") else None,
-                    cbl=getattr(a, "cbl", ""), cabal_port=getattr(a, "cabal_port", 17497),
+                    cabal_port=getattr(a, "cabal_port", 17497),
                     values=values, env_file=env_file)
     try:
         report = perform(target, a.cmd, a.apps, merge_setup_prs=a.merge_setup_prs,

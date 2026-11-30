@@ -111,3 +111,12 @@ releases yet; everything is under Unreleased.
   kubectl's table, where the current context is marked with a star; it reads `-o name` now.
   Both picks (the env form's CLUSTER and the new add-profile form) carried it.
 
+### Removed
+
+- **`cbl`.** The installer made two calls through cabal's command-line client: trade the
+  bootstrap code for an operator token, and mint the service tokens liminal and kobo hold.
+  Both are HTTP calls to cabal through the port-forward the installer already opens, so it
+  makes them itself (`HttpCabal`). The `--cbl` flag, `$STACK_CBL`, the profile's cbl box and
+  the preflight row are gone; a stranger no longer builds a cabal venv for a binary called
+  twice. The token lives in the run and is written nowhere.
+

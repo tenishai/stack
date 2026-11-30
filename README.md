@@ -23,8 +23,7 @@ each step needs from you and what it leaves behind. Read it before you press.
 
 Before you start you need: a throwaway GCP project with billing and Owner on it;
 a GitHub organization you administer; `gcloud`, `kubectl`, `gh`, `terraform`,
-`uv` and `crane` (no Docker), with `gcloud` and `gh` logged in; cabal's `cbl`
-from a checkout of tenishai/cabal; about an hour. The guide's
+`uv` and `crane` (no Docker), with `gcloud` and `gh` logged in; about an hour. The guide's
 [table](docs/install.md#before-you-start) has the notes on each.
 
 Nothing in `examples/stack.yaml` is edited: it carries `{org}`, `{project}`,
@@ -35,7 +34,7 @@ every step reads before it writes. The same from a terminal:
 ```bash
 .venv/bin/stack env examples/stack.yaml --env-file gojira.env --gojira-repo ../gojira \
     --set org=<your org> --set project=<your project> --set region=us-central1 --set cluster=gojira-sandbox
-.venv/bin/stack install examples/stack.yaml --merge-setup-prs --cbl <path to cabal's cbl> \
+.venv/bin/stack install examples/stack.yaml --merge-setup-prs \
     --env-file gojira.env --set org=… --set project=… --set region=… --set cluster=…
 ```
 
@@ -200,8 +199,7 @@ is [docs/install.md](docs/install.md).
 ## What it needs
 
 `kubectl` on the install's context, `gh` logged in with access to the repos,
-`gcloud` on the project, `terraform` for Install Gojira, for a stack with
-cabal a `cbl` binary (`--cbl`, from cabal's own venv), and for `upgrade`,
+`gcloud` on the project, `terraform` for Install Gojira, and for `upgrade`,
 `crane` (its registry auth comes from your docker credential helpers:
 `gcloud auth configure-docker <host>` covers Artifact Registry). Gojira is
 reached through a port-forward of its Service unless `gojira.url` is set.
@@ -240,7 +238,7 @@ uv venv .venv && uv sync --locked   # the lock is the pin; --locked refuses a st
 ```
 
 The tests run the installer against fakes of the four hands (Gojira's API,
-kubectl, gh, cbl), including the checked-in example end to end.
+kubectl, gh, cabal), including the checked-in example end to end.
 
 ## Community
 

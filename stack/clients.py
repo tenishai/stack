@@ -711,7 +711,7 @@ class CraneCLI:
         return _run(["crane", "ls", repo], env=self._env).split()
 
 
-# --- cabal (through its CLI, against a port-forward) ------------------------
+# --- cabal (over HTTP, against a port-forward) ------------------------------
 
 
 class CabalClient(Protocol):
@@ -719,26 +719,22 @@ class CabalClient(Protocol):
     def mint(self, sub: str, scope: str, ttl_days: int) -> str: ...
 
 
-class CblCLI:
-    """`cbl` from a venv, pointed at a port-forward of the cabal Service.
-
-    CABAL_HOME is a directory the installer owns (the login token lands
-    there); the operator's own ~/.cabal is never touched.
+class HttpCabal:
+    """cabal's two install-time calls, made directly: trade the bootstrap code
+    for an operator token (`POST /auth/bootstrap`, what `cbl login` does) and
+    mint a service token with it (`POST /admin/token/mint-service`, what
+    `cbl token mint-service` does). The token lives in this object for the
+    run and is written nowhere. No `cbl` on the machine, no CABAL_HOME.
     """
 
-    def __init__(self, cbl: str, url: str, home: str, forward: Callable[[], subprocess.Popen] | None = None,
-                 env: dict[str, str] | None = None):
+    def __init__(self, url: str, forward: Callable[[], subprocess.Popen] | None = None):
         # The port-forward is opened on demand, right before each call, and
         # reopened if it is gone: it cannot be opened at startup (the Service
         # does not exist yet on a fresh install) and it dies when the pod it
         # reached restarts (which the fresh-code step does on purpose).
-        self._cbl, self._url, self._home, self._forward = cbl, url, home, forward
-        self._extra = dict(env or {})
+        self._url, self._forward = url.rstrip("/"), forward
         self._pf: subprocess.Popen | None = None
-        os.makedirs(home, mode=0o700, exist_ok=True)
-
-    def _env(self) -> dict[str, str]:
-        return tool_env({**self._extra, "CABAL_HOME": self._home, "CABAL_URL": self._url})
+        self._token = ""
 
     def _port_open(self) -> bool:
         u = urlparse(self._url)
@@ -767,21 +763,35 @@ class CblCLI:
         if self._pf is not None:
             self._pf.terminate()
 
+    def _post(self, path: str, body: dict, what: str, token: str = "") -> dict:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            r = httpx.post(self._url + path, json=body, headers=headers, timeout=30.0)
+        except httpx.HTTPError as exc:
+            raise ToolError(f"{what}: could not reach cabal at {self._url}: {exc}") from None
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise ToolError(f"{what} failed: {str(detail).strip()[-200:]}")
+        return r.json()
+
     def login(self, code) -> None:
         self.ensure_tunnel()
-        proc = subprocess.run([self._cbl, "login"], input=code + "\n", capture_output=True, text=True,
-                              env=self._env())
-        if proc.returncode != 0 or "Logged in" not in proc.stdout + proc.stderr:
-            raise ToolError(f"cbl login failed: {(proc.stdout + proc.stderr).strip()[-200:]}")
+        body = self._post("/auth/bootstrap", {"code": code.strip().upper()}, "cabal login")
+        self._token = str(body.get("access_token", ""))
+        if not self._token:
+            raise ToolError("cabal login did not return a token")
 
     def mint(self, sub, scope, ttl_days) -> str:
         self.ensure_tunnel()
-        proc = subprocess.run([self._cbl, "token", "mint-service", "--sub", sub, "--scope", scope,
-                               "--aud", "cabal-core", "--ttl-days", str(ttl_days)],
-                              capture_output=True, text=True, env=self._env())
-        if proc.returncode != 0:
-            raise ToolError(f"cbl token mint-service failed: {proc.stderr.strip()[-200:]}")
-        token = proc.stdout.strip().splitlines()[-1].strip()
+        if not self._token:
+            raise ToolError("cabal mint: not logged in (the bootstrap code was never traded)")
+        body = self._post("/admin/token/mint-service",
+                          {"sub": sub, "scope": [scope], "aud": "cabal-core", "ttl_days": ttl_days},
+                          "cabal mint", token=self._token)
+        token = str(body.get("access_token", "")).strip()
         if token.count(".") != 2:
-            raise ToolError("cbl token mint-service did not print a JWT")
+            raise ToolError("cabal mint did not return a JWT")
         return token

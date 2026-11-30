@@ -22,14 +22,14 @@ def test_check_runs_with_a_hostile_pythonpath(tmp_path):
     assert "4 apps, in order: litellm, cabal, liminal, kobo" in done.stdout
 
 
-def test_cbl_opens_its_tunnel_on_demand_and_reopens_a_dead_one(tmp_path):
+def test_cabal_opens_its_tunnel_on_demand_and_reopens_a_dead_one(tmp_path):
     """The forward cannot exist at startup (no Service yet) and dies when the
     pod restarts; each call checks the port and (re)opens the forward."""
     import socket
     import subprocess
     import sys
 
-    from stack.clients import CblCLI
+    from stack.clients import HttpCabal
 
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
@@ -43,7 +43,7 @@ def test_cbl_opens_its_tunnel_on_demand_and_reopens_a_dead_one(tmp_path):
         return subprocess.Popen([sys.executable, "-c",
                                  f"import socket,time; s=socket.socket(); s.bind(('127.0.0.1',{port})); s.listen(); time.sleep(60)"])
 
-    cbl = CblCLI("/bin/true", f"http://127.0.0.1:{port}", str(tmp_path / "home"), forward=forward)
+    cbl = HttpCabal(f"http://127.0.0.1:{port}", forward=forward)
     cbl.ensure_tunnel(timeout=10)
     assert opened == [1]
     cbl.ensure_tunnel(timeout=10)          # still up: no second forward

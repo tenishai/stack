@@ -29,7 +29,6 @@ registry and applies the manifests. Nothing is built.
 | A GitHub organization you administer | The deploy repos, kobo's config repo and every agent repo are created there. |
 | `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
 | `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. |
-| cabal's `cbl` | The switchboard's CLI, from a checkout of tenishai/cabal: `uv venv .venv && uv sync` there, then `.venv/bin/cbl`. The installer logs in to cabal with it once and mints the tokens the other apps hold. |
 | About an hour | Gojira's install is sixteen minutes of it; the rest is reading. |
 
 > More than one Google account on this machine? `kubectl` caches its token per
@@ -52,8 +51,7 @@ is (nothing in it is edited); a kubeconfig of this install's own
 (`~/.kube-<name>/config`, written when the cluster exists); your Google
 account (the one gcloud is logged in as; a pick when there are several); an
 env file for Gojira's values (`~/.config/stack/<name>/gojira.env`, need not
-exist); the Gojira checkout `../gojira`; and cabal's `cbl`, the one box to
-type. Picking an existing GKE cluster instead fills its project, region and
+exist); and the Gojira checkout `../gojira`. Picking an existing GKE cluster instead fills its project, region and
 name on the next page.
 
 ## 2. Four things
@@ -108,7 +106,7 @@ Press **Install all 4**. One run, the apps in the file's order; the page shows
 its lines as they happen. From a terminal it is:
 
 ```bash
-.venv/bin/stack install examples/stack.yaml --merge-setup-prs --cbl <path to cbl> \
+.venv/bin/stack install examples/stack.yaml --merge-setup-prs \
     --env-file <the env file> --set org=… --set project=… --set region=… --set cluster=…
 ```
 
@@ -120,7 +118,7 @@ What you will see, in order:
    the review: the repo exists for exactly this content). Its CI copies the image
    and applies; pods come up.
 3. **cabal**: the same, then the installer catches cabal's one-time bootstrap
-   code from its log, logs in with `cbl`, and mints the tokens liminal and kobo
+   code from its log, logs in with it, and mints the tokens liminal and kobo
    will hold.
 4. **liminal**: the same, holding its token.
 5. **kobo**: the same, with the ClusterRole applied first and three Secrets; its

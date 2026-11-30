@@ -49,7 +49,7 @@ def site(tmp_path):
 
 def _add(site, **fields):
     form = {"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": "~/.kube-dogfood/config",
-            "cloud_account": "me@example.com", "cbl": "~/cabal/.venv/bin/cbl", **fields}
+            "cloud_account": "me@example.com", **fields}
     return site.post("/profiles", data=form, follow_redirects=False)
 
 
@@ -82,7 +82,7 @@ def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
     target, action, apps, merge, yes, pins = site.calls[0]
     assert action == "install" and apps == ["litellm", "boom"] and yes is False
     assert merge is True and pins is True            # the press is the review
-    assert target.stack_file == DOGFOOD and target.cbl.endswith("cabal/.venv/bin/cbl")
+    assert target.stack_file == DOGFOOD
     assert target.env["CLOUDSDK_CORE_ACCOUNT"] == "me@example.com"
     assert target.env["KUBECONFIG"].endswith(".kube-dogfood/config") and "~" not in target.env["KUBECONFIG"]
     page = site.get("/runs/1").text

@@ -318,7 +318,7 @@ class FakeCabal:
         if len(code) != 6:
             raise ToolError("bad code")
         if code in self.expired:
-            raise ToolError("cbl login failed: code expired")
+            raise ToolError("cabal login failed: code expired")
         self.logged_in = code
 
     def mint(self, sub, scope, ttl_days):

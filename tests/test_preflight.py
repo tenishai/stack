@@ -59,11 +59,7 @@ apps:
 """)
     checks = check_tools(stack, target, which=lambda t: f"/usr/bin/{t}" if t != "crane" else None)
     assert _by(checks, "crane").status == "fail" and "brew install crane" in _by(checks, "crane").detail
-    assert "cbl" in _by(checks, "cbl").detail and _by(checks, "cbl").status == "fail"
-    target.cbl = str(tmp_path / "cbl")
-    assert _by(check_tools(stack, target, which=lambda t: t), "cbl").detail.startswith("no such file")
-    (tmp_path / "cbl").write_text("")
-    assert _by(check_tools(stack, target, which=lambda t: t), "cbl").status == "ok"
+    assert not [c for c in checks if c.what == "cbl"]     # cabal is spoken to over HTTP: no binary to ask for
 
 
 def test_github_names_the_sso_gap_and_the_repos_it_cannot_see(tmp_path):
