@@ -35,13 +35,30 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     page = _site(tmp_path).get("/").text
     assert "a new cluster: this install makes it" in page
     assert f'<option value="{GKE}">' in page and '<option value="kind-kind">' in page
-    assert f'value="{SHIPPED}"' in page                      # the shipped stack file, as it is
+    assert 'name="stack_file"' not in page                   # the shipped stack file is read, not shown
+    assert 'name="env_file"' not in page                     # the env file lives under the name, unasked
     assert 'value="me@example.com"' in page                  # the one account gcloud knows
     assert "Building the apps from source" in page           # --repos is folded away
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
     for line in ("A short word for this install", "need not exist", "The account gcloud is logged in as"):
         assert line in page
     assert 'name="cbl"' not in page                          # cabal is spoken to over HTTP; no binary to name
+
+
+def test_a_name_alone_makes_a_profile_on_the_shipped_file_with_an_env_file_under_it(tmp_path):
+    """The stranger asked why he had to look at a list he could not edit, and
+    whether it mattered where the env file went. Neither is asked; the settings
+    form still edits both for a profile with its own copies."""
+    site = _site(tmp_path)
+    r = site.post("/profiles", data={"name": "sandbox", "context": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    saved = site.profiles_path.read_text()
+    assert f"stack_file: {SHIPPED}" in saved
+    assert "env_file: ~/.config/stack/sandbox/gojira.env" in saved
+    settings = site.get("/p/sandbox").text
+    assert 'name="stack_file"' in settings and 'name="env_file"' in settings
+    site.post("/profiles", data={"name": "own", "stack_file": str(SHIPPED), "env_file": "~/elsewhere/gojira.env"})
+    assert "env_file: ~/elsewhere/gojira.env" in site.profiles_path.read_text()   # a typed path wins
 
 
 def test_picking_a_gke_cluster_fills_the_three_it_names(tmp_path):

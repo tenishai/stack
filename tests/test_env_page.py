@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from stack.profiles import Profiles
 from stack.runs import Runner
 from stack.ui import make_app
 from tests.fakes import FakeGcloud, FakeKubectl
@@ -53,6 +54,7 @@ def site(tmp_path):
                    kubectl=lambda *, env: kubectl, gcloud=lambda *, env: gcloud)
     client = TestClient(app)
     client.gcloud, client.kubectl, client.env = gcloud, kubectl, env
+    client.profiles_path = tmp_path / "p.yaml"
     # register the profile pointing at our env file
     client.post("/profiles", data={"name": "prod", "stack_file": str(stack_file),
                                    "kubeconfig": str(kubeconfig), "env_file": str(env)})
@@ -119,8 +121,12 @@ def test_saving_a_trailing_comment_is_refused_and_leaves_file_untouched(site):
 
 
 def test_env_page_without_an_env_file_says_so(site):
-    # a profile with no env file: the page points to Profile settings
+    # a profile with no env file (an older profiles file; the add form gives
+    # every new profile one): the page points to Profile settings
     site.post("/profiles", data={"name": "bare", "stack_file": "/no/such/stack.yaml"})
+    book = Profiles.load(site.profiles_path)
+    book.put(book.get("bare").model_copy(update={"env_file": ""}))
+    book.save(site.profiles_path)
     page = site.get("/p/bare/env").text
     assert "no env file" in page or "Gojira env file" in page
     assert "Profile settings" in page

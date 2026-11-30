@@ -58,6 +58,18 @@ TEMPLATES.env.filters["image_parts"] = image_parts
 GOJIRA_REPO = "https://github.com/tenishai/gojira"
 
 
+def shipped_stack_file() -> str:
+    """The stack file that ships with the installer: what a profile reads unless
+    its settings name another. Empty when the checkout has none."""
+    shipped = Path(__file__).resolve().parent.parent / "examples" / "stack.yaml"
+    return str(shipped) if shipped.exists() else ""
+
+
+def default_env_file(name: str) -> str:
+    """Where a profile's gojira.env goes unless its settings say otherwise."""
+    return f"~/.config/stack/{name}/gojira.env"
+
+
 def gojira_cache(version: str) -> Path:
     """Where a fetched Gojira release lives on this machine."""
     return Path(os.environ.get("STACK_CACHE", "~/.cache/stack")).expanduser() / "gojira" / version
@@ -290,8 +302,6 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         kubeconfig knows, and the accounts gcloud is logged in as. Each is a
         prefill or a pick, never a requirement; a missing tool is an empty
         list, not a page that breaks."""
-        root = Path(__file__).resolve().parent.parent
-        shipped = root / "examples" / "stack.yaml"
         kc = os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
         try:
             contexts = kubectl(env={}).list_contexts()
@@ -301,7 +311,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             accounts = gcloud(env={}).accounts()
         except Exception:
             accounts = []
-        return {"stack_file": str(shipped) if shipped.exists() else "",
+        return {"stack_file": shipped_stack_file(),
                 "default_kubeconfig": kc, "contexts": contexts, "accounts": accounts}
 
     def index_rows():
@@ -317,7 +327,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         return page("index.html", request, rows=index_rows(), error="", defaults=form_defaults())
 
     @app.post("/profiles")
-    def save_profile(request: Request, name: str = Form(), stack_file: str = Form(),
+    def save_profile(request: Request, name: str = Form(), stack_file: str = Form(""),
                      kubeconfig: str = Form(""), cloud_account: str = Form(""), repos: str = Form(""),
                      env_file: str = Form(""), gojira_repo: str = Form(""),
                      org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form(""),
@@ -327,10 +337,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         m = re.fullmatch(r"gke_([^_]+)_([^_]+)_(.+)", context.strip())
         if m:
             gcp_project, region, cluster = gcp_project or m[1], region or m[2], cluster or m[3]
+        # The add form asks neither path: the stack file is the one that ships
+        # with the installer and the env file lives under the profile's name.
+        # Profile settings may name others; a typed value wins.
+        name = name.strip()
+        stack_file = stack_file.strip() or shipped_stack_file()
+        env_file = env_file.strip() or default_env_file(name)
         try:
-            profile = Profile(name=name.strip(), stack_file=stack_file.strip(), kubeconfig=kubeconfig.strip(),
+            profile = Profile(name=name, stack_file=stack_file, kubeconfig=kubeconfig.strip(),
                               cloud_account=cloud_account.strip(), repos=repos.strip(),
-                              env_file=env_file.strip(), gojira_repo=gojira_repo.strip(),
+                              env_file=env_file, gojira_repo=gojira_repo.strip(),
                               org=org.strip(), gcp_project=gcp_project.strip(), region=region.strip(),
                               cluster=cluster.strip())
         except ValueError as exc:

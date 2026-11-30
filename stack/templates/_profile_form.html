@@ -1,11 +1,14 @@
 {% set p = profile if profile is defined else none %}
 {% set d = defaults if defaults is defined else {} %}
 {# One install's profile. Adding one asks a name and offers a cluster; the rest
-   is prefilled from what the machine already knows (the shipped stack file, the
-   Gojira clone beside the installer, the kubeconfig, the gcloud accounts) and
-   every box says in one line what it is and whether it must exist. The four
-   things are asked on the profile page's own card, not here; the settings form
-   (an existing profile) still edits them. #}
+   is prefilled from what the machine already knows (the kubeconfig, the gcloud
+   accounts) and every box says in one line what it is and whether it must
+   exist. The stack file and the env file are not asked at all: the one that
+   ships with the installer, and ~/.config/stack/<name>/gojira.env (the stranger
+   asked why he had to look at a list he could not edit, and whether the env
+   file's place mattered: it does not). The four things are asked on the profile
+   page's own card, not here. The settings form (an existing profile) edits
+   all of them. #}
 <form class="stack" method="post" action="/profiles" id="profile-form">
   <div class="row">
     <div><label>Name</label><input type="text" name="name" value="{{ p.name if p else '' }}" {% if p %}readonly{% endif %} placeholder="sandbox" required>
@@ -28,13 +31,15 @@
       <datalist id="gcloud-accounts">{% for a in d.accounts or [] %}<option value="{{ a }}">{% endfor %}</datalist>
       <p class="doc">The account gcloud is logged in as (<span class="mono">gcloud auth login</span>). It only matters when this machine has more than one.</p></div>
   </div>
-  <div class="row">
-    <div><label>Stack file</label><input type="text" name="stack_file" value="{{ p.stack_file if p else (d.stack_file or '') }}" placeholder="examples/stack.yaml" required>
-      <p class="doc">The list of apps to install and where their images come from. The one that ships with the installer is right as it is.</p></div>
-    <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file if p else '' }}" placeholder="~/.config/stack/<name>/gojira.env">
-      <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). It need not exist.</p></div>
-  </div>
   {% if p %}
+  <div class="row">
+    <div><label>Stack file</label><input type="text" name="stack_file" value="{{ p.stack_file }}" placeholder="examples/stack.yaml" required>
+      <p class="doc">The list of apps to install and where their images come from. A new profile reads the one that
+        ships with the installer; name your own copy here to install something else.</p></div>
+    <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file }}" placeholder="~/.config/stack/<name>/gojira.env">
+      <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). A new profile
+        gets <span class="mono">~/.config/stack/&lt;name&gt;/gojira.env</span>; move it here if you must.</p></div>
+  </div>
   <div class="row">
     <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo }}" placeholder="">
       <p class="doc">A developer's own tenishai/gojira checkout. Empty = the release the stack file names
@@ -64,14 +69,13 @@
 (function () {
   var f = document.getElementById('profile-form');
   var name = f.querySelector('[name=name]'), ctx = f.querySelector('[name=context]');
-  var kube = f.querySelector('[name=kubeconfig]'), env = f.querySelector('[name=env_file]');
+  var kube = f.querySelector('[name=kubeconfig]');
   var dflt = {{ (d.default_kubeconfig or '~/.kube/config') | tojson }};
-  var touched = {};
-  [kube, env].forEach(function (i) { i.addEventListener('input', function () { touched[i.name] = true; }); });
+  var touched = false;
+  kube.addEventListener('input', function () { touched = true; });
   function fill() {
     var n = name.value.trim() || '<name>';
-    if (!touched.kubeconfig) { kube.value = ctx.value ? dflt : '~/.kube-' + n + '/config'; }
-    if (!touched.env_file) { env.value = '~/.config/stack/' + n + '/gojira.env'; }
+    if (!touched) { kube.value = ctx.value ? dflt : '~/.kube-' + n + '/config'; }
   }
   name.addEventListener('input', fill); ctx.addEventListener('change', fill); fill();
 })();

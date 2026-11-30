@@ -44,16 +44,18 @@ uv venv .venv && uv sync --locked --extra ui
 ```
 
 `localhost:8097`. Add a profile: a name, and leave the cluster on "a new
-cluster: this install makes it". The rest is prefilled from what the machine
-knows and each box says what it is: the stack file `examples/stack.yaml` as it
-is (nothing in it is edited); a kubeconfig of this install's own
-(`~/.kube-<name>/config`, written when the cluster exists); your Google
-account (the one gcloud is logged in as; a pick when there are several); an
-env file for Gojira's values (`~/.config/stack/<name>/gojira.env`, need not
-exist). Adding the profile fetches the Gojira release the stack file names
-(`gojira.version`) into `~/.cache/stack/gojira/<version>`: that is where
-Install Gojira runs from, and nothing is cloned by hand. Picking an existing GKE cluster instead fills its project, region and
-name on the next page.
+cluster: this install makes it". The two other boxes are prefilled and say
+what they are: a kubeconfig of this install's own (`~/.kube-<name>/config`,
+written when the cluster exists) and your Google account (the one gcloud is
+logged in as; a pick when there are several). Nothing else is asked. The
+profile reads the stack file that ships with the installer
+(`examples/stack.yaml`, the list of apps and their images; nothing in it is
+edited) and writes Gojira's values to `~/.config/stack/<name>/gojira.env`;
+Profile settings can name other files later. Adding the profile fetches the
+Gojira release the stack file names (`gojira.version`) into
+`~/.cache/stack/gojira/<version>`: that is where Install Gojira runs from, and
+nothing is cloned by hand. Picking an existing GKE cluster instead fills its
+project, region and name on the next page.
 
 ## 2. Four things
 

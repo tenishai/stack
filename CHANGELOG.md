@@ -16,7 +16,11 @@ releases yet; everything is under Unreleased.
   Gojira clone beside it, the kubeconfig and env file paths (from the name) and the one
   gcloud account are prefilled; every box has one line saying what it is and whether it must
   exist; `--repos` is folded under "Building the apps from source"; the four things leave the
-  add form (the profile page's card asks them) and stay on the settings form.
+  add form (the profile page's card asks them) and stay on the settings form. The stack file
+  and the env file are not asked at all (the stranger: why look at a list I cannot edit, and
+  does it matter where the env file goes? It does not): a new profile reads the shipped
+  `examples/stack.yaml` and writes `~/.config/stack/<name>/gojira.env`; Profile settings
+  still name other files.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
