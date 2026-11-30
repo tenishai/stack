@@ -40,7 +40,7 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert 'name="kubeconfig"' not in page                   # the kubeconfig follows the cluster pick, unasked
     assert 'autocomplete="off"' in page and "pageshow" in page   # a reload never restores a removed box's text into another
     assert 'value="me@example.com"' in page                  # the one account gcloud knows
-    assert "Building the apps from source" in page           # --repos is folded away
+    assert 'name="repos"' not in page                        # --repos is a developer's, on settings only
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
     for line in ("A short word for this install", "The account gcloud is logged in as"):
         assert line in page
@@ -60,6 +60,7 @@ def test_a_name_alone_makes_a_profile_on_the_shipped_file_with_an_env_file_under
     assert "kubeconfig: ~/.kube-sandbox/config" in saved        # a new cluster gets a kubeconfig of its own
     settings = site.get("/p/sandbox").text
     assert 'name="stack_file"' in settings and 'name="env_file"' in settings and 'name="kubeconfig"' in settings
+    assert 'name="repos"' in settings
     site.post("/profiles", data={"name": "own", "stack_file": str(SHIPPED), "env_file": "~/elsewhere/gojira.env"})
     assert "env_file: ~/elsewhere/gojira.env" in site.profiles_path.read_text()   # a typed path wins
 

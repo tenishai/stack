@@ -23,7 +23,9 @@ releases yet; everything is under Unreleased.
   the machine's own for a cluster it already knows, `~/.kube-<name>/config` for one the
   install makes. Profile settings still name other files. The add form is Name, Cluster,
   Google account, and a reload no longer restores a removed box's text into the one now in
-  its place (the kubeconfig path appeared in the Google account box after a pull).
+  its place (the kubeconfig path appeared in the Google account box after a pull). The
+  repo-clones box (`--repos`, for developers building the apps from source) is on the
+  settings form only.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster

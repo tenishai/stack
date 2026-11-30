@@ -7,8 +7,9 @@
    for a cluster it already knows or ~/.kube-<name>/config for one the install
    makes (the stranger asked why he had to look at a list he could not edit, and
    whether the env file's place mattered: it does not; then the kubeconfig went
-   the same way). The four things are asked on the profile page's own card, not
-   here. The settings form (an existing profile) edits all of them. #}
+   the same way, then the repo clones a developer builds from). The four things
+   are asked on the profile page's own card, not here. The settings form (an
+   existing profile) edits all of them. #}
 {# autocomplete=off and the reset on pageshow: a browser restores a reloaded form's
    boxes by position, so after a pull that removed a box the text of the old third
    box (the kubeconfig) appeared in the new third one (the Google account). #}
@@ -62,12 +63,13 @@
     <div><label>Cluster ({cluster}; also its name in Gojira)</label><input type="text" name="cluster" value="{{ p.cluster }}" placeholder="gojira-sandbox"></div>
   </div>
   {% endif %}
-  <details>
-    <summary>Building the apps from source</summary>
-    <label>Repo clones</label><input type="text" name="repos" value="{{ p.repos if p else '' }}" placeholder="~/src/stack">
-    <p class="doc">A directory holding the apps' source checkouts (<span class="mono">--repos</span>). The shipped stack file
-      installs published images and needs none: leave it empty.</p>
-  </details>
+  {% if p %}
+  <div class="row">
+    <div><label>Repo clones</label><input type="text" name="repos" value="{{ p.repos }}" placeholder="~/src/stack">
+      <p class="doc">For developers building the apps from source: a directory holding the apps' own checkouts
+        (<span class="mono">--repos</span>). The shipped stack file installs published images and needs none.</p></div>
+  </div>
+  {% endif %}
   <button type="submit">{{ 'Save' if p else 'Add' }}</button>
 </form>
 {% if not p %}
