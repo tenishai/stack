@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from stack.clients import AppRow, ToolError
+from stack.clients import AppRow, ToolError, pods_summary
 
 
 class FakeGojira:
@@ -74,6 +74,8 @@ class FakeKubectl:
         self.image_polls: dict[str, int] = {}       # ns -> how many polls have read it
         self.image_script: dict[str, list[str]] = {}   # ns -> the deployed image, per poll
         self.image_hooks: dict[str, list] = {}        # ns -> fns called after each image read
+        self.pods_script: dict[str, list[list[tuple[bool, str, list[bool]]]]] = {}   # ns -> pods per poll
+        self.pods_polls: dict[str, int] = {}
         self.log_code = log_code
         self.code_after_restart = "FRESH1"
         self.calls: list[str] = []
@@ -117,7 +119,15 @@ class FakeKubectl:
         self.applied.append(path)
         return "clusterrole.rbac.authorization.k8s.io/x created"
 
-    def pods_ready(self, ns):
+    def pods_ready(self, ns, image=""):
+        """`pods_script[ns]`: per poll, the namespace's pods as (deleting, image,
+        [ready flags]) rows, counted by the real `pods_summary` so a test sees
+        what the installer would; else the flat `ready` tuple."""
+        if ns in self.pods_script:
+            i = self.pods_polls.get(ns, 0)
+            self.pods_polls[ns] = i + 1
+            seq = self.pods_script[ns]
+            return pods_summary(seq[min(i, len(seq) - 1)], image)
         return self.ready.get(ns, (1, 1))
 
     def deployed_image(self, ns, deploy):

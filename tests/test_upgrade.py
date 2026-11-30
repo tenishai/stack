@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from stack.clients import AppRow, ToolError
+from stack.clients import AppRow, ToolError, pods_summary
 from stack.model import Stack
 from stack.steps import Clients, Installer, Options
 from tests.fakes import FakeCrane, FakeGitHub, FakeGojira, FakeKubectl
@@ -252,3 +252,40 @@ def test_a_failed_post_provision_run_stops_fast(tmp_path):
                  rollout_seconds=3.0)
     # the stop arrives in a couple of polls, well under the 3 s rollout window
     assert time.monotonic() - t0 < 1.0
+
+
+def test_rolled_means_the_new_pods_are_ready_not_the_old_one_still_terminating(tmp_path):
+    """kobo on prod (2026-11-30): the setup PR's CI applied the deployment (its
+    template named the new digest) and, under Recreate, the old pod began
+    terminating; its containers still said ready, so "1/1 pods on <digest>"
+    was reported while the new pod was Pending and the deploy run still in
+    flight. Done is the NEW pods ready on the new image: the old pod, being
+    deleted, is not counted, and a pod on the old image is not "ready"."""
+    stack = _stack(tmp_path, [{"name": "kobo", "repo": "up/kobo", "deploy_repo": "org/kobo-deploy",
+                               "image": "reg.example/apps/kobo:v2"}])
+    github = FakeGitHub(repos={"org/kobo-deploy": {"gojira.yaml": GOJIRA_YAML}})
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    crane = FakeCrane(digests={"reg.example/apps/kobo:v2": NEW_DIGEST})
+    new = f"reg.example/apps/kobo:v2@{NEW_DIGEST}"
+    old = f"reg.example/apps/kobo@{OLD_DIGEST}"
+    kubectl = FakeKubectl(images={"kobo": new})           # the template already names the new digest
+    kubectl.pods_script["kobo"] = [
+        [(False, old, [True])],                            # poll 0: the old pod, ready, on the OLD image
+        [(True, old, [True])],                             # poll 1: the old pod terminating, still "ready"
+        [(False, new, [False])],                           # poll 2: the new pod, not ready yet
+        [(False, new, [True])],                            # poll 3: the new pod ready on the new image
+    ]
+    _, report, lines = _upgrade(tmp_path, stack, gojira=gojira, github=github, kubectl=kubectl, crane=crane,
+                                rollout_seconds=5.0)
+    assert kubectl.pods_polls["kobo"] == 4                 # not done at polls 0, 1 or 2
+    assert any("rolled, 1/1 pods" in ln for ln in lines)
+
+
+def test_pods_summary_counts_the_deployments_live_pods_on_its_image():
+    new, old = "reg/apps/kobo:v2@sha256:bbbb", "reg/apps/kobo@sha256:aaaa"
+    rows = [(True, old, [True]),                 # terminating: not counted
+            (False, new, [True]),                # the new pod, ready
+            (False, new, [True, False]),         # a second new pod with a sidecar not ready
+            (False, "reg/apps/openfga:v1", [True])]   # another deployment in the namespace
+    assert pods_summary(rows, new) == (1, 2)
+    assert pods_summary(rows) == (2, 3)          # namespace-wide, as the install's "N/N pods ready"

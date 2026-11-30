@@ -101,6 +101,12 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **"rolled" meant the old pod.** A roll's done check read the deployment's image (already the
+  new digest once CI applied it) and counted every ready pod in the namespace; under Recreate
+  the old pod reports ready while it terminates, so kobo's upgrade on prod (2026-11-30) said
+  "rolled, 1/1 pods" while the new pod was Pending and the deploy run still in flight. Done is
+  now the deployment's own live pods, each ready on the new image; a pod being deleted is not
+  counted anywhere, including the install's "N/N pods ready".
 - **The current kube context was offered as `*`.** `list_contexts` read the first column of
   kubectl's table, where the current context is marked with a star; it reads `-o name` now.
   Both picks (the env form's CLUSTER and the new add-profile form) carried it.

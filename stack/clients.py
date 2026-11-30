@@ -198,7 +198,7 @@ class KubectlClient(Protocol):
     def configmap_value(self, ns: str, name: str, key: str) -> str: ...
     def apply_configmap(self, ns: str, name: str, data: dict[str, str]) -> None: ...
     def apply_file(self, path: str) -> str: ...
-    def pods_ready(self, ns: str) -> tuple[int, int]: ...
+    def pods_ready(self, ns: str, image: str = "") -> tuple[int, int]: ...
     def logs_grep(self, ns: str, deploy: str, pattern: str, since: str = "10m") -> str | None: ...
     def deployed_image(self, ns: str, deploy: str) -> str: ...
     def restart(self, ns: str, deploy: str) -> None: ...
@@ -210,6 +210,28 @@ class GcloudClient(Protocol):
     def projects(self) -> list[dict[str, str]]: ...
     def account(self) -> str: ...
     def accounts(self) -> list[str]: ...
+
+
+def pods_summary(rows: list[tuple[bool, str, list[bool]]], image: str = "") -> tuple[int, int]:
+    """(ready, total) over pods as (deleting, pod image, container ready flags).
+    A pod being deleted is not counted at all: it is on its way out, and its
+    containers report ready until they stop. With `image` given (the deployment's
+    `repo:tag@digest`), only pods of that repo count, and one is ready only when
+    it runs that exact image: a roll's receipt is the NEW pods, not the old one
+    still terminating under a template that already names the new digest
+    (kobo on prod, 2026-11-30: "rolled, 1/1 pods" while the new pod was Pending).
+    Without `image`, the whole namespace, as the install's "N/N pods ready"."""
+    repo = image.split("@", 1)[0].rsplit(":", 1)[0] if image else ""
+    total = ready = 0
+    for deleting, pod_image, readys in rows:
+        if deleting:
+            continue
+        if image and not pod_image.startswith(repo):
+            continue
+        total += 1
+        if readys and all(readys) and (not image or pod_image == image):
+            ready += 1
+    return ready, total
 
 
 class KubectlCLI:
@@ -293,12 +315,18 @@ class KubectlCLI:
     def apply_file(self, path) -> str:
         return self._k("apply", "-f", path).strip()
 
-    def pods_ready(self, ns) -> tuple[int, int]:
+    def pods_ready(self, ns, image: str = "") -> tuple[int, int]:
         out = self._k("-n", ns, "get", "pods", "-o",
-                      "jsonpath={range .items[*]}{.status.containerStatuses[*].ready}{\"\\n\"}{end}",
+                      "jsonpath={range .items[*]}{.metadata.deletionTimestamp}|{.spec.containers[0].image}|"
+                      "{.status.containerStatuses[*].ready}{\"\\n\"}{end}",
                       check=False)
-        lines = [ln for ln in out.splitlines() if ln.strip()]
-        return sum(1 for ln in lines if "false" not in ln), len(lines)
+        rows = []
+        for ln in out.splitlines():
+            if not ln.strip():
+                continue
+            deleting, pod_image, readys = (ln.split("|", 2) + ["", ""])[:3]
+            rows.append((bool(deleting.strip()), pod_image.strip(), [r == "true" for r in readys.split()]))
+        return pods_summary(rows, image)
 
     def logs_grep(self, ns, deploy, pattern, since: str = "10m") -> str | None:
         out = self._k("-n", ns, "logs", f"deploy/{deploy}", f"--since={since}", check=False)

@@ -740,7 +740,10 @@ class Installer:
         saw_running = False
         while True:
             image = self.c.kubectl.deployed_image(app.namespace, app.name)
-            ready, total = self.c.kubectl.pods_ready(app.namespace)
+            # the pods ON the new image, not whatever is ready in the namespace:
+            # the old pod stays ready while it terminates, under a template that
+            # already names the new digest
+            ready, total = self.c.kubectl.pods_ready(app.namespace, image)
             if digest in image and total and ready == total:
                 self.report.note(f"{app.name}: rolled, {ready}/{total} pods on {digest[:19]}…", self.o.say)
                 return
