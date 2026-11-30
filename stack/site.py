@@ -118,6 +118,9 @@ def write_env(path: str | Path, values: dict[str, str], example_text: str = "") 
     if not p.exists() and example_text:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(example_text)
+        # the example's App lines are placeholders (1234567, ./github-app.pem):
+        # a fresh file starts with no App, so the card asks instead of showing them
+        values = {"GOJIRA_GITHUB_APP_ID": "", "GOJIRA_GITHUB_APP_PEM": "", **values}
     return envfile.save_env_file(p, values)
 
 

@@ -36,6 +36,12 @@ releases yet; everything is under Unreleased.
   longer listed is still offered); each box has one line saying what it is; the button says
   Save; what was written for Gojira is a folded receipt once something is. The strip names the
   apps, not the stack file's path.
+- **The GitHub App card speaks to a stranger.** Not red; the App is made in the organization
+  the four things named, not the apps' upstream org; the key is kept "somewhere on this
+  machine", not "next to your Gojira checkout"; the walkthrough is a link to the doc at the
+  release the stack file names; the example's placeholder id and pem path are never shown as
+  an App (a file seeded from `gojira.env.example` starts with both blank). The apps table's
+  column is "Version", not "Running": it is what the stack file names.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
@@ -126,6 +132,10 @@ releases yet; everything is under Unreleased.
   open the cabal tunnel on demand; watch the dispatched run. (#4, #6, #8)
 
 ### Fixed
+
+- **Install Gojira was gated on a checkout the stranger no longer has.** Since the release is
+  fetched at `gojira.version`, a new profile has no `gojira_repo`; the page still required one
+  for the button and said "Set the profile's Gojira checkout". The env file is the only gate.
 
 - **"rolled" meant the old pod.** A roll's done check read the deployment's image (already the
   new digest once CI applied it) and counted every ready pod in the namespace; under Recreate

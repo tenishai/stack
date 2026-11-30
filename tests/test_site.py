@@ -116,7 +116,9 @@ def test_write_env_starts_from_the_example_and_keeps_what_the_card_wrote(tmp_pat
     assert text.startswith("# header\nPROJECT=my-proj\n") and "# the cluster\nCLUSTER=gojira-sandbox\n" in text
     assert "GOJIRA_TERRAFORM=1\n" in text and "GOJIRA_GRANTABLE_ROLES=roles/aiplatform.user\n" in text
     assert "GOJIRA_CI_RUNNER=\n" in text          # an unrelated knob keeps the example's value
-    assert "GOJIRA_GITHUB_APP_ID=1234567" in text  # the example's sample id until the card writes the real one
+    # the example's sample id and pem path are placeholders, not an App: a fresh
+    # file starts with both blank so the card asks (the stranger saw 1234567 as if set)
+    assert "GOJIRA_GITHUB_APP_ID=\nGOJIRA_GITHUB_APP_PEM=\n" in text
     # the card writes the App; a rewrite of the derived knobs keeps it
     from stack.envfile import save_env_file
     save_env_file(p, {"GOJIRA_GITHUB_APP_ID": "5141957", "GOJIRA_GITHUB_APP_PEM": "/keys/app.pem"})

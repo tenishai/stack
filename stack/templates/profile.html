@@ -56,12 +56,13 @@
        the install will act as is verified. Done runs the three checks and stores
        only the id and the pem path in the install's env file. #}
     <div class="card app-card">
-      <p class="err" style="margin:0 0 8px">Gojira installs as a <strong>GitHub App</strong> that acts on your repos — clones, pushes the setup branch, opens PRs. It is not installed yet, and this profile's env file has no verified App id + pem. Set it up once; the page will then show the install.</p>
+      <p style="margin:0 0 8px">Gojira acts on your GitHub repos as a <strong>GitHub App</strong>: it clones them, pushes setup branches and
+        opens pull requests. Make the App once, in your organization; the page then shows Install Gojira.</p>
       <ol class="app-steps" style="margin:0 0 12px; padding-left:20px; font-size:13.5px">
-        <li>Create the App — in your <strong>organization</strong>, not a personal account: <a href="https://github.com/organizations/{{ stack_org }}/settings/apps/new" target="_blank" rel="noopener">github.com/organizations/{{ stack_org }}/settings/apps/new</a></li>
-        <li>Name it <span class="mono">gojira-{{ stack_org }}</span>; set the repository permissions below; <strong>no</strong> account permissions</li>
-        <li>Generate a private key on the App's page; save the <span class="mono">.pem</span> next to your Gojira checkout</li>
-        <li>Install the App → your org → the repos Gojira should deploy</li>
+        <li>Create it: <a href="https://github.com/organizations/{{ stack_org }}/settings/apps/new" target="_blank" rel="noopener">github.com/organizations/{{ stack_org }}/settings/apps/new</a></li>
+        <li>Name it <span class="mono">gojira-{{ stack_org }}</span>; give it the repository permissions below and <strong>no</strong> account permissions; leave the webhook off</li>
+        <li>On the App's page, generate a private key: your browser downloads a <span class="mono">.pem</span>. Keep it somewhere on this machine (<span class="mono">~/.config/stack/{{ profile.name }}/</span> is a good place) and put its path below</li>
+        <li>Install the App on your organization, for all repositories (the install makes new ones)</li>
       </ol>
       {% if app_setup.found %}
       <table class="boxed app-perms">
@@ -72,18 +73,21 @@
           {% endfor %}
         </tbody>
       </table>
-      <p class="muted" style="margin:8px 0 12px">The full walkthrough — permissions, why each, the webhook secret, verification — is in <span class="mono">{{ app_setup.doc }}</span>.</p>
+      <p class="muted" style="margin:8px 0 12px">The full walkthrough, with why each permission, is
+        {% if app_doc_url.startswith('http') %}<a href="{{ app_doc_url }}" target="_blank" rel="noopener">github-app-setup.md</a>{% else %}in <span class="mono">{{ app_doc_url }}</span>{% endif %}.</p>
       {% else %}
       <p class="err" style="margin:8px 0 12px">No <span class="mono">docs/github-app-setup.md</span> to read: name the Gojira release as <span class="mono">gojira.version</span> in the stack file (fetched when the profile is added), or set <span class="mono">gojira_repo</span> in Profile settings; the App's settings live there.</p>
       {% endif %}
-      <form method="post" action="/p/{{ profile.name }}/app-card" class="app-fields">
+      <form method="post" action="/p/{{ profile.name }}/app-card" class="app-fields" autocomplete="off">
         <div class="knob"><label>GitHub App id</label>
-          <input type="text" name="app_id" value="{{ app_id }}" placeholder="the numeric id at the top of the App's page"></div>
-        <div class="knob"><label>Private key path</label>
-          <input type="text" name="app_pem" value="{{ app_pem }}" placeholder="/path/to/gojira/<app>.pem"></div>
+          <input type="text" name="app_id" value="{{ app_id }}" placeholder="the number at the top of the App's page">
+          <p class="doc">Shown as "App ID" on the App's own settings page.</p></div>
+        <div class="knob"><label>Private key (.pem) path</label>
+          <input type="text" name="app_pem" value="{{ app_pem }}" placeholder="~/.config/stack/{{ profile.name }}/gojira-{{ stack_org }}.pem">
+          <p class="doc">Where you kept the downloaded key. Only the path is stored; the key is read to check it and never shown.</p></div>
         <div class="env-foot">
           <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Done</button>
-          <span class="muted">checks the key signs a token that answers for that id, and that the App is installed on the stack's repos; stores only the id and the path in the env file</span>
+          <span class="muted">checks that the key and the id answer for each other and that the App is installed on your organization</span>
         </div>
       </form>
     </div>
@@ -93,49 +97,43 @@
       <span class="muted">is on this cluster</span></p>
     <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline" style="margin:4px 0 0">
       <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Run install.sh again</button>
-      <span class="muted">re-runs the checkout's scripts/install.sh under the env file — how Gojira itself is upgraded</span>
+      <span class="muted">runs the install again, idempotent: how Gojira itself is upgraded</span>
     </form>
     {% elif gojira_state == "namespace-only" %}
     <div class="gojira-empty">
       <p class="err" style="margin:0 0 6px">{{ gojira_note }}</p>
-      {% if profile.env_file and profile.gojira_repo %}
+      {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">runs the checkout's scripts/install.sh under the env file, as a run</span>
+        <span class="muted">installs Gojira onto the cluster, as a run you can watch</span>
       </form>
-      {% elif not profile.env_file %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% else %}
-      <p class="muted" style="margin:0">Set the profile's Gojira checkout (Profile settings) to install.</p>
+      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% endif %}
     </div>
     {% elif gojira_state == "empty" %}
     <div class="gojira-empty">
       <p class="err" style="margin:0 0 6px">no Gojira on this cluster yet</p>
-      {% if profile.env_file and profile.gojira_repo %}
+      {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">runs the checkout's scripts/install.sh under the env file, as a run</span>
+        <span class="muted">installs Gojira onto the cluster, as a run you can watch</span>
       </form>
-      {% elif not profile.env_file %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% else %}
-      <p class="muted" style="margin:0">Set the profile's Gojira checkout (Profile settings) to install.</p>
+      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% endif %}
     </div>
     {% elif gojira_state == "no-cluster" %}
     <div class="gojira-empty">
       <p class="err" style="margin:0 0 6px">no cluster yet</p>
       <p class="muted" style="margin:0 0 6px">{{ gojira_note }}.</p>
-      {% if profile.env_file and profile.gojira_repo %}
+      {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">runs the checkout's scripts/install.sh under the env file, as a run: terraform first (about ten minutes), then Gojira</span>
+        <span class="muted">makes the cluster first (terraform, about ten minutes), then installs Gojira; a run you can watch</span>
       </form>
-      {% elif not profile.env_file %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% else %}
-      <p class="muted" style="margin:0">Set the profile's Gojira checkout (Profile settings) to install.</p>
+      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
       {% endif %}
     </div>
     {% elif gojira_state == "unknown" %}
@@ -161,7 +159,7 @@
    <div class="table-wrap">
     <table>
       <colgroup><col class="c-app"><col class="c-repo"><col class="c-image"><col class="c-rel"></colgroup>
-      <thead><tr><th>App</th><th>Repo</th><th>Running</th><th>Releases</th></tr></thead>
+      <thead><tr><th>App</th><th>Repo</th><th>Version</th><th>Releases</th></tr></thead>
       <tbody>
       {% for a in stack.apps %}
       <tr>

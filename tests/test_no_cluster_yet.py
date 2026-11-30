@@ -4,6 +4,7 @@ terraform would make the cluster. When the env file says GOJIRA_TERRAFORM=1 and
 names a CLUSTER, the page says "no cluster yet", names what the install makes,
 and offers the card or the button. Every test here fails at 0ff7f32."""
 
+from stack.profiles import Profiles
 from tests.test_install_gojira import _fake_install, _k8s, _site, _wait
 
 
@@ -22,6 +23,20 @@ def test_an_unreadable_cluster_with_terraform_in_the_env_file_is_no_cluster_yet(
     assert "makes gojira-sandbox in vidios-qa (us-central1)" in page          # what the press will do
     assert 'action="/p/prod/install-gojira"' in page and "Install Gojira" in page
     assert "The install is not offered" not in page
+
+
+def test_install_gojira_is_offered_without_a_checkout_on_the_profile(tmp_path):
+    """The release is fetched at gojira.version since 7fef2fb, so a stranger's
+    profile has no gojira_repo; the page still gated the button on it and said
+    "Set the profile's Gojira checkout" (found on the stranger run)."""
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(dead=True))
+    _say_terraform(site)
+    book = Profiles.load(site.profiles_path)
+    book.put(book.get("prod").model_copy(update={"gojira_repo": ""}))
+    book.save(site.profiles_path)
+    page = site.get("/p/prod").text
+    assert 'action="/p/prod/install-gojira"' in page and "Install Gojira" in page
+    assert "Gojira checkout" not in page.split("Profile settings")[0]
 
 
 def test_without_terraform_in_the_env_file_it_stays_unknown(tmp_path):

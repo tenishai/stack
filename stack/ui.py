@@ -156,6 +156,15 @@ def level_of(run) -> str:
     return {"ok": "ok", "warn": "warn", "fail": "fail"}.get(run.lines[-1].level, "idle")
 
 
+def _app_identity_in(path: Path) -> tuple[str, str]:
+    """The App id + pem path an env-shaped file carries, ("", "") when unreadable."""
+    try:
+        vals = _envfile.get_all(path.read_text())
+    except Exception:
+        return ("", "")
+    return (vals.get("GOJIRA_GITHUB_APP_ID", "").strip(), vals.get("GOJIRA_GITHUB_APP_PEM", "").strip())
+
+
 def _app_identity_of(profile: Profile) -> tuple[str, str]:
     """The GitHub App id + pem path the install's env file carries, or ("", "")
     when the file is absent, has neither, or is unreadable. Reading the env file
@@ -443,6 +452,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # the card is gone (the gate is passed); an unreadable cluster (unknown)
         # offers nothing, card or button.
         app_id, app_pem = _app_identity_of(profile)
+        checkout = gojira_checkout(profile, fetching=False)
+        # An env file seeded from gojira.env.example carries the example's own
+        # placeholder pair; that is no App, and the card must not show it as one
+        example = _example_path(profile, checkout)
+        if example is not None and (app_id, app_pem) == _app_identity_in(example):
+            app_id, app_pem = "", ""
         # The gate passes only once the App is verified (id + pem present, the
         # path exists, the key parses) AND Gojira is installed. An installed
         # cluster shows no card (the gate is passed; see note 13: qa renders the
@@ -450,11 +465,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # whenever the App is not usable; an unreadable cluster (unknown) offers
         # nothing, card or button.
         show_card = gojira_state != "installed" and gojira_state != "unknown" and not _app_usable(app_id, app_pem)
-        # the org the card links to: the org every app's repo lives in (the part
-        # before the first /), when they agree; else the first one.
+        # the org the card links to: the one the four things named (the App is
+        # made there, where the install makes its repos); before that, the org
+        # every app's repo lives in (the part before the first /) when they agree
         orgs = {a.repo.split("/")[0] for a in stack.apps} if stack is not None else set()
-        stack_org = next(iter(orgs)) if len(orgs) == 1 else (next(iter(orgs)) if orgs else "")
-        app_setup = _app_setup_doc(profile, gojira_checkout(profile, fetching=False))
+        stack_org = profile.org or (next(iter(orgs)) if orgs else "")
+        app_setup = _app_setup_doc(profile, checkout)
+        # the walkthrough as a web page at the release the stack file names;
+        # a developer's own checkout keeps the local path
+        version = _stack_gojira_version(str(profile.target().stack_file)) if not profile.gojira_repo else ""
+        app_doc_url = f"{GOJIRA_REPO}/blob/{version}/docs/github-app-setup.md" if version else app_setup["doc"]
         # The four things (stack.site): shown as a card until Gojira is installed —
         # the env file Gojira installs from is written from them, so they come
         # first. The card reads back what the env file holds (never what a form
@@ -484,7 +504,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
                     values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
-                    orgs=gh_orgs, projects=projects, needs_four=needs_four,
+                    orgs=gh_orgs, projects=projects, needs_four=needs_four, app_doc_url=app_doc_url,
                     tokens=_site.TOKENS, defaults=form_defaults())
 
     @app.post("/p/{name}/values")

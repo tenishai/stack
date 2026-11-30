@@ -17,6 +17,7 @@ from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 NS = "gojira"
 STACK = '''gojira:
   kube_context: gke_{project}_{region}_{cluster}
+  version: v1.3.1
 cluster:
   name: "{cluster}"
   gcp_project: "{project}"
@@ -119,6 +120,7 @@ def test_one_press_saves_the_four_and_writes_the_env_file_from_the_example(tmp_p
     assert "GOJIRA_GRANTABLE_ROLES=roles/aiplatform.user,roles/storage.admin\n" in text
     assert "GOJIRA_GRANTABLE_CLUSTER_ROLES=kobo-room\n" in text
     assert "GOJIRA_CI_RUNNER=\n" in text    # the example's other knobs ride along, docs and all
+    assert "GOJIRA_GITHUB_APP_ID=\n" in text and "GOJIRA_GITHUB_APP_PEM=\n" in text   # the example's placeholders are no App
     # the contracts were read from GitHub (no clone anywhere)
     assert "tenishai/litellm-deploy" in github.repos and "tenishai/kobo" in github.repos
     # the page now reads the stack file with the four and shows the env file's truth
@@ -154,6 +156,25 @@ def test_a_missing_value_or_env_file_is_a_sentence_not_a_write(tmp_path):
     r = client.post("/p/qa/values", data=FOUR)
     assert r.status_code == 422 and "set the env file on the profile" in r.text
     assert Profiles.load(profiles).get("qa").org == "myorg"
+
+
+def test_the_app_card_after_the_four_speaks_to_the_stranger(tmp_path):
+    """The stranger at the App card met red text, "save the .pem next to your Gojira
+    checkout" (he has none), a path into ~/.cache for the walkthrough, the example's
+    placeholders 1234567 / ./github-app.pem shown as if set, and a link to make the
+    App in the apps' upstream org rather than his own."""
+    client, profiles, env_file, _ = _site(tmp_path)
+    assert client.post("/p/qa/values", data=FOUR, follow_redirects=False).status_code == 303
+    page = client.get("/p/qa").text
+    assert 'action="/p/qa/app-card"' in page
+    assert 'name="app_id" value=""' in page and 'name="app_pem" value=""' in page
+    assert "github.com/organizations/myorg/settings/apps/new" in page            # his org, not tenishai
+    assert "next to your Gojira checkout" not in page and "~/.config/stack/qa/" in page
+    # an older file still holding the example's pair reads as no App either
+    env_file.write_text(env_file.read_text().replace("GOJIRA_GITHUB_APP_ID=\n", "GOJIRA_GITHUB_APP_ID=1234567\n")
+                        .replace("GOJIRA_GITHUB_APP_PEM=\n", "GOJIRA_GITHUB_APP_PEM=./github-app.pem\n"))
+    page = client.get("/p/qa").text
+    assert 'name="app_id" value=""' in page and "1234567" not in page
 
 
 def test_the_card_is_gone_once_gojira_is_installed(tmp_path):
