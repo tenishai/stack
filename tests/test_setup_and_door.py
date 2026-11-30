@@ -20,7 +20,7 @@ from stack.profiles import Profile, Profiles
 from stack.runs import Runner
 from stack.steps import Clients, Door, Installer, Options, Report
 from stack.ui import make_app
-from tests.fakes import FakeGitHub, FakeGojira, FakeKubectl
+from tests.fakes import FakeGcloud, FakeGitHub, FakeGojira, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 KOBO = {"name": "kobo", "repo": "o/kobo", "setup": {"run": "python -m kobo_api.bootstrap", "restart": True},
@@ -193,7 +193,7 @@ apps:
         return Report(done=["kobo: setup ran"], doors=[Door("kobo", "kobo", port, 80)])
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "profiles.yaml", runner, perform=perform, kubectl=lambda **kw: Kubectl()))
+    site = TestClient(make_app(tmp_path / "profiles.yaml", runner, perform=perform, kubectl=lambda **kw: Kubectl(), github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     site.forwards, site.runner = forwards, runner
     return site
 

@@ -4,17 +4,19 @@
 <div class="page-head">
   <h1>{{ profile.name }}{% if env %} <span class="env">{{ env }} cluster</span>{% endif %}</h1>
 {% if error %}
-  <div class="status-strip"><div><span class="k">Stack file</span><span class="v mono">{{ profile.stack_file }}</span></div></div>
+  {# The file's tokens have no values yet (needs_four): the card asks for them and
+     nothing is red. Any other reason the file does not read is shown with its path. #}
+  {% if not needs_four %}<div class="status-strip"><div><span class="k">Stack file</span><span class="v mono">{{ profile.stack_file }}</span></div></div>{% endif %}
 </div>
-<div class="card"><p class="err">{{ error }}</p></div>
+{% if not needs_four %}<div class="card"><p class="err">{{ error }}</p></div>{% endif %}
 {% if show_values %}{% include "_values_card.html" %}{% endif %}
 {% else %}
   {# The strip reads the stack file, so it lives behind the parse guard. #}
   <div class="status-strip">
-    <div><span class="k">Stack file</span><span class="v mono">{{ profile.stack_file }}</span></div>
+    <div><span class="k">Apps</span><span class="v">{{ stack.apps | map(attribute='name') | join(' · ') }}</span></div>
     <div><span class="k">Cluster</span><span class="v">{{ stack.cluster.name }} <span class="muted">· {{ stack.cluster.gcp_project }} · {{ stack.cluster.location }}</span></span></div>
     <div><span class="k">Gojira context</span><span class="v mono">{{ stack.gojira.kube_context or '(current context)' }}</span></div>
-    <div><span class="k">Env file</span><span class="v"><a href="/p/{{ profile.name }}/env">{{ profile.env_file or 'not set' }} ▸</a> <span class="muted">the install's gojira.env, edited as a form</span></span></div>
+    <div><span class="k">Gojira settings</span><span class="v"><a href="/p/{{ profile.name }}/env">{{ profile.env_file or 'not set' }} ▸</a> <span class="muted">every value Gojira installs with, edited as a form</span></span></div>
   </div>
 </div>
 

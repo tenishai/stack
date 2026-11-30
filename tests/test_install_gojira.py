@@ -13,6 +13,7 @@ from stack.preflight import Check
 from stack.profiles import Profiles
 from stack.runs import Runner
 from stack.ui import make_app
+from tests.fakes import FakeGitHub
 
 SECRET = "SECRETVALUE123"
 NS = "gojira"   # the Gojira namespace the fake cluster does or does not have
@@ -135,7 +136,7 @@ def _site(tmp_path, *, install: Path, kubectl, ns_exists: bool = True, noapp: bo
     app = make_app(profiles_path, runner,
                    perform=lambda *a, **k: (_ for _ in ()).throw(AssertionError("not the stack engine")),
                    preflight=check_pf,
-                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj())
+                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub())
     client = TestClient(app)
     client.runner, client.env, client.profiles_path = runner, env, profiles_path
     client.post("/profiles", data={"name": "prod", "stack_file": str(stack),
@@ -256,7 +257,7 @@ def test_profile_form_has_a_gojira_repo_field(tmp_path):
     site = TestClient(make_app(tmp_path / "p.yaml", Runner(),
                                perform=lambda *a, **k: (_ for _ in ()).throw(AssertionError()),
                                preflight=lambda s, t: [], kubectl=lambda *, env: _k8s(),
-                               gcloud=lambda *, env: _NoProj()))
+                               gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub()))
     site.profiles_path = tmp_path / "p.yaml"
     site.post("/profiles", data={"name": "prod", "stack_file": str(stack)})
     page = site.get("/p/prod").text

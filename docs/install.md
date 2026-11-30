@@ -59,10 +59,11 @@ project, region and name on the next page.
 
 ## 2. Four things
 
-The profile page opens on one card: your GitHub organization, your GCP project,
-the region and the cluster name. Press **Save and write the env file**. The
-page writes Gojira's values file from them and from the stack file, and shows
-what the file now holds:
+The profile page opens on one card: your GitHub organization (a pick of the
+ones gh belongs to), your GCP project (a pick of the ones your Google account
+can see), the region and the cluster name. Press **Save**. The page saves them
+on the profile and writes Gojira's values file from them and from the stack
+file; "What was written for Gojira" under the card shows what the file holds:
 
 | Written | From |
 |---|---|

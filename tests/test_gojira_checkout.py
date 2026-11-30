@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from stack.clients import ToolError
 from stack.runs import Runner
 from stack.ui import make_app
-from tests.fakes import FakeGcloud, FakeKubectl
+from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 
 STACK = """gojira:
   namespace: gojira
@@ -23,7 +23,7 @@ def _site(tmp_path, monkeypatch, fetch, stack_text=STACK):
     monkeypatch.setenv("STACK_CACHE", str(tmp_path / "cache"))
     (tmp_path / "stack.yaml").write_text(stack_text)
     app = make_app(tmp_path / "p.yaml", Runner(), perform=lambda *a, **k: None, preflight=lambda s, t: [],
-                   kubectl=lambda *, env: FakeKubectl(), gcloud=lambda *, env: FakeGcloud(), fetch=fetch)
+                   kubectl=lambda *, env: FakeKubectl(), gcloud=lambda *, env: FakeGcloud(), fetch=fetch, github=lambda **kw: FakeGitHub())
     site = TestClient(app)
     site.stack_file = tmp_path / "stack.yaml"
     return site

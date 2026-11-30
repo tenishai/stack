@@ -27,6 +27,15 @@ releases yet; everything is under Unreleased.
   repo-clones box (`--repos`, for developers building the apps from source) is on the
   settings form only. The Google account is a pick of the accounts gcloud is logged in as,
   the one it uses now picked (a box to type into on a machine without gcloud).
+- **The four-things card speaks to a stranger.** The profile page met him with a red box
+  ("needs values for {org}… or pass --set") above the card about to ask for exactly those,
+  a paragraph about tokens, env files and contracts, a button that wrote "the env file", and a
+  table of GOJIRA_* keys "not written yet". Now: no red box while the card asks; one sentence;
+  the GitHub organization and the GCP project are picks (the orgs gh belongs to, the projects
+  the Google account sees; a box to type into when the tool offers none; a saved value no
+  longer listed is still offered); each box has one line saying what it is; the button says
+  Save; what was written for Gojira is a folded receipt once something is. The strip names the
+  apps, not the stack file's path.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster

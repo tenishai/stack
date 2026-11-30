@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from stack.profiles import Profiles
 from stack.runs import Runner
 from stack.ui import make_app
-from tests.fakes import FakeGcloud, FakeKubectl
+from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 GOJIRA = ROOT.parent / "gojira"
@@ -51,7 +51,7 @@ def site(tmp_path):
     # instead of surfacing as an empty pick on a real machine (Ember 06, item 1)
     app = make_app(tmp_path / "p.yaml", runner,
                    perform=lambda *a, **k: _noop(), preflight=lambda s, t: [],
-                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: gcloud)
+                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: gcloud, github=lambda **kw: FakeGitHub())
     client = TestClient(app)
     client.gcloud, client.kubectl, client.env = gcloud, kubectl, env
     client.profiles_path = tmp_path / "p.yaml"

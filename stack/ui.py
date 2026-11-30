@@ -461,12 +461,30 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # remembered): a missing file or knob shows as missing.
         show_values = gojira_state != "installed"
         env_has = _derived_in_env(profile)
+        # The card's picks: the orgs gh belongs to and the projects gcloud sees,
+        # read only while the card is shown; a tool that is not there is an
+        # empty pick (a box to type into), never a page that breaks.
+        gh_orgs: list[str] = []
+        projects: list[dict[str, str]] = []
+        if show_values:
+            try:
+                gh_orgs = github(env=profile.target().env).orgs()
+            except Exception:
+                gh_orgs = []
+            try:
+                projects = gcloud(env=profile.target().env).projects()
+            except Exception:
+                projects = []
+        # The stack file's tokens have no values yet and the card below asks for
+        # them: that is the page's first step, not an error to show in red.
+        needs_four = show_values and "needs values for" in error
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
                     runs=list(reversed(runs)), last_check=last_check, check_level=level_of(last_check),
                     busy=runner.active(), gojira_state=gojira_state, gojira_version=gojira_version,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
                     values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
+                    orgs=gh_orgs, projects=projects, needs_four=needs_four,
                     tokens=_site.TOKENS, defaults=form_defaults())
 
     @app.post("/p/{name}/values")

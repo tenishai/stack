@@ -12,6 +12,7 @@ from stack.preflight import Check
 from stack.runs import Runner
 from stack.steps import Report
 from stack.ui import make_app
+from tests.fakes import FakeGcloud, FakeGitHub
 
 ROOT = Path(__file__).parent.parent
 DOGFOOD = ROOT / "examples" / "dogfood.yaml"
@@ -45,7 +46,7 @@ def site(tmp_path):
                 Check("gh: acme", "fail", "your gh token has no SSO grant for acme")]
 
     runner = Runner()
-    app = make_app(tmp_path / "profiles.yaml", runner, perform=perform, preflight=preflight)
+    app = make_app(tmp_path / "profiles.yaml", runner, perform=perform, preflight=preflight, github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud())
     client = TestClient(app)
     client.calls, client.runner, client.profiles_path = calls, runner, tmp_path / "profiles.yaml"
     return client
@@ -129,7 +130,7 @@ def test_one_run_at_a_time(tmp_path):
         return Report()
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     assert site.post("/p/dogfood/install", data={}, follow_redirects=False).status_code == 303
     second = site.post("/p/dogfood/install", data={"apps": ["kobo"]}, follow_redirects=False)
@@ -149,7 +150,7 @@ def test_a_crash_in_the_engine_is_a_line_not_a_hung_page(tmp_path):
         raise KeyError("image")
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     site.post("/p/dogfood/install", data={}, follow_redirects=False)
     _wait(runner.runs[1])
@@ -187,7 +188,7 @@ def test_pick_a_release_pins_it_in_the_stack_file_and_runs_that_app(tmp_path):
                                "o/litellm-deploy": {"gojira.yaml": "image: x\n"}})
     runner = Runner()
     site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [],
-                               crane=lambda env: crane, github=lambda env: github))
+                               crane=lambda env: crane, github=lambda env: github, gcloud=lambda **kw: FakeGcloud()))
     site.post("/profiles", data={"name": "t", "stack_file": str(stack_file)})
     page = site.get("/p/t").text
     assert 'hx-get="/p/t/tags/kobo"' in page and 'hx-get="/p/t/tags/litellm"' in page
@@ -243,7 +244,7 @@ def test_a_missing_file_is_a_pause_card_and_done_resumes(tmp_path):
         return Report(done=["kobo: secret"])
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD),
                                  "kubeconfig": KUBE})
     site.post("/p/dogfood/install", data={"apps": ["kobo"]}, follow_redirects=False)
@@ -283,7 +284,7 @@ def test_runs_outlive_the_process_and_an_unfinished_one_says_so(tmp_path):
         return Report(done=["litellm: connected"])
 
     runner = Runner(store)
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     site.post("/p/dogfood/install", data={"apps": ["litellm"]}, follow_redirects=False)
     _wait(runner.runs[1])
@@ -299,7 +300,7 @@ def test_runs_outlive_the_process_and_an_unfinished_one_says_so(tmp_path):
                                    + '{"level": "info", "text": "half a ')          # died mid-write
 
     again = Runner(store)                                      # `stack ui` restarted
-    site2 = TestClient(make_app(tmp_path / "p.yaml", again, perform=perform, preflight=lambda s, t: []))
+    site2 = TestClient(make_app(tmp_path / "p.yaml", again, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     assert sorted(again.runs) == [1, 2, 3]
     assert again.runs[1].status == "done" and again.runs[2].status == "failed"
     assert [ln.text for ln in again.runs[1].lines][:2] == ["litellm", "litellm: connected (app 1)"]

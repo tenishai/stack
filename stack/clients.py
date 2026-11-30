@@ -415,6 +415,7 @@ class GitHubClient(Protocol):
     def last_run(self, repo: str, workflow: str) -> tuple[str, str]: ...
     def login(self) -> str: ...
     def org_access(self, org: str) -> str: ...
+    def orgs(self) -> list[str]: ...     # the organizations gh's account belongs to; [] when not logged in
     # Slice 4 (the GitHub App pause card, criterion 3): the card's Done button runs
     # three checks. (a) the pem parses as a private key and (b) a JWT signed with it
     # answers GET /app with that id; both in one call so the card names a failure.
@@ -441,6 +442,12 @@ class GhCLI:
         if not out:
             raise ToolError("gh is not logged in (gh auth login)")
         return out
+
+    def orgs(self) -> list[str]:
+        """The organizations gh's account belongs to, for the four-things pick;
+        empty when gh is not logged in."""
+        out = self._gh("api", "user/orgs", "--paginate", "--jq", ".[].login", check=False)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def org_access(self, org: str) -> str:
         """Why gh cannot see `org`'s repos, or "" when it can. SAML SSO never

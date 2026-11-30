@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from stack.clients import KubectlCLI
 from stack.runs import Runner
 from stack.ui import make_app
-from tests.fakes import FakeGcloud, FakeKubectl
+from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 SHIPPED = ROOT / "examples" / "stack.yaml"
@@ -25,7 +25,7 @@ def _site(tmp_path, contexts=(GKE, "kind-kind"), accounts=("me@example.com",), a
     app = make_app(tmp_path / "p.yaml", Runner(),
                    perform=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("no run here")),
                    preflight=lambda s, t: [], kubectl=lambda *, env: k,
-                   gcloud=lambda *, env: FakeGcloud(account=account, accounts=list(accounts)))
+                   gcloud=lambda *, env: FakeGcloud(account=account, accounts=list(accounts)), github=lambda **kw: FakeGitHub())
     site = TestClient(app)
     site.profiles_path = tmp_path / "p.yaml"
     return site
@@ -112,7 +112,7 @@ def test_a_machine_without_kubectl_or_gcloud_still_renders_the_form(tmp_path):
     def missing(*, env):
         raise RuntimeError("not on PATH")
     app = make_app(tmp_path / "p.yaml", Runner(), perform=lambda *a, **kw: None, preflight=lambda s, t: [],
-                   kubectl=missing, gcloud=missing)
+                   kubectl=missing, gcloud=missing, github=lambda **kw: FakeGitHub())
     page = TestClient(app).get("/").text
     assert "a new cluster: this install makes it" in page
     assert '<input type="text" name="cloud_account"' in page      # no gcloud: a box to type into, not an empty pick
