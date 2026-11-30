@@ -10,6 +10,8 @@ Served on localhost only: one operator, their machine, their credentials.
 
 from __future__ import annotations
 
+import os
+import re
 import socket
 import threading
 import time
@@ -222,6 +224,29 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         except Exception as exc:  # yaml / pydantic / missing file: one sentence naming why
             return None, f"{profile.stack_file}: {reason(exc)}"
 
+    def form_defaults() -> dict[str, Any]:
+        """What the add-profile form can know without asking: the stack file
+        that ships with the installer, the Gojira clone the quickstart puts
+        beside it, the kubeconfig kubectl uses by default, the clusters that
+        kubeconfig knows, and the accounts gcloud is logged in as. Each is a
+        prefill or a pick, never a requirement; a missing tool is an empty
+        list, not a page that breaks."""
+        root = Path(__file__).resolve().parent.parent
+        shipped = root / "examples" / "stack.yaml"
+        gojira = root.parent / "gojira"
+        kc = os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
+        try:
+            contexts = kubectl(env={}).list_contexts()
+        except Exception:
+            contexts = []
+        try:
+            accounts = gcloud(env={}).accounts()
+        except Exception:
+            accounts = []
+        return {"stack_file": str(shipped) if shipped.exists() else "",
+                "gojira_repo": str(gojira) if (gojira / "scripts" / "install.sh").exists() else "",
+                "default_kubeconfig": kc, "contexts": contexts, "accounts": accounts}
+
     def index_rows():
         rows = []
         for p in Profiles.load(profiles_path).profiles:
@@ -232,13 +257,19 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
-        return page("index.html", request, rows=index_rows(), error="")
+        return page("index.html", request, rows=index_rows(), error="", defaults=form_defaults())
 
     @app.post("/profiles")
     def save_profile(request: Request, name: str = Form(), stack_file: str = Form(),
                      kubeconfig: str = Form(""), cloud_account: str = Form(""), repos: str = Form(""),
                      cbl: str = Form(""), env_file: str = Form(""), gojira_repo: str = Form(""),
-                     org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form("")):
+                     org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form(""),
+                     context: str = Form("")):
+        # A GKE context picked on the add form names three of the four things
+        # (gke_<project>_<region>_<cluster>); a typed value wins over it.
+        m = re.fullmatch(r"gke_([^_]+)_([^_]+)_(.+)", context.strip())
+        if m:
+            gcp_project, region, cluster = gcp_project or m[1], region or m[2], cluster or m[3]
         try:
             profile = Profile(name=name.strip(), stack_file=stack_file.strip(), kubeconfig=kubeconfig.strip(),
                               cloud_account=cloud_account.strip(), repos=repos.strip(), cbl=cbl.strip(),
@@ -246,7 +277,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                               org=org.strip(), gcp_project=gcp_project.strip(), region=region.strip(),
                               cluster=cluster.strip())
         except ValueError as exc:
-            return page("index.html", request, rows=index_rows(), error=str(exc).splitlines()[0], status_code=422)
+            return page("index.html", request, rows=index_rows(), error=str(exc).splitlines()[0], status_code=422,
+                        defaults=form_defaults())
         book = Profiles.load(profiles_path)
         book.put(profile)
         book.save(profiles_path)
@@ -339,7 +371,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
                     values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
-                    tokens=_site.TOKENS)
+                    tokens=_site.TOKENS, defaults=form_defaults())
 
     @app.post("/p/{name}/values")
     async def save_values(name: str, request: Request):

@@ -209,6 +209,7 @@ class KubectlClient(Protocol):
 class GcloudClient(Protocol):
     def projects(self) -> list[dict[str, str]]: ...
     def account(self) -> str: ...
+    def accounts(self) -> list[str]: ...
 
 
 class KubectlCLI:
@@ -347,6 +348,12 @@ class GcloudCLI:
         out = _run(["gcloud", "config", "list", "--format="
                     "value(core.account)"], check=False, timeout=30, env=self._env).strip()
         return out or "(not set)"
+
+    def accounts(self) -> list[str]:
+        """Every account gcloud is logged in as on this machine, for the
+        profile form's pick (one account = prefilled, several = offered)."""
+        out = _run(["gcloud", "auth", "list", "--format=value(account)"], check=False, timeout=30, env=self._env)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def projects(self) -> list[dict[str, str]]:
         out = _run(["gcloud", "projects", "list", "--format="

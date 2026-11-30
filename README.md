@@ -13,10 +13,9 @@ git clone https://github.com/tenishai/gojira ../gojira     # Gojira's own instal
 .venv/bin/stack ui          # localhost:8097
 ```
 
-The page asks for a profile (a name; `examples/stack.yaml` as it is; the
-kubeconfig this install will use; your Google account; a path for Gojira's env
-file; the Gojira checkout), then four things: your GitHub organization, your GCP
-project, a region, a cluster name. From there it is buttons, in order: the
+The page asks for a profile (a name; a cluster to install onto, or a new one;
+the rest is prefilled and explained), then four things: your GitHub
+organization, your GCP project, a region, a cluster name. From there it is buttons, in order: the
 GitHub App (the one pause only you can take), **Install Gojira** (terraform makes
 the cluster, about sixteen minutes), **Install** for the apps, **Open** for the
 room. [docs/install.md](docs/install.md) is that path step by step, with what
