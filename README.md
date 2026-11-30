@@ -1,33 +1,37 @@
 # stack
 
-Install the tenish stack onto a running [Gojira](https://github.com/tenishai/gojira):
-one file, one command, and the merges stay with a person.
-
-```
-make install            # in gojira: the platform itself (terraform + bootstrap)
-stack install stack.yaml
-```
-
-The second command registers the cluster, connects each app in the file's
-order, waits for Gojira to provision it, applies the cluster objects and
-ConfigMaps the app needs, creates its Secrets from the sources the file names,
-waits for a person to merge the setup PR (or merges it, when told to), deploys
-when a reconnect came back empty, and waits for the pods. When an app is the
-switchboard (cabal), it catches the one-time bootstrap code from the pod's log,
-logs in, and mints the tokens the later apps need.
-
-Run it twice and the second run finds everything present and says so.
+Install the tenish stack on Google Cloud: from an empty project, through
+[Gojira](https://github.com/tenishai/gojira), to a room that makes agents. One
+page, one file, and the merges stay with a person.
 
 ## Quickstart
 
 ```bash
 git clone https://github.com/tenishai/stack && cd stack
 uv venv .venv && uv sync --locked --extra ui
-.venv/bin/stack ui          # localhost:8097: a profile, four things, the buttons
+git clone https://github.com/tenishai/gojira ../gojira     # Gojira's own install scripts
+.venv/bin/stack ui          # localhost:8097
 ```
 
+The page asks for a profile (a name; `examples/stack.yaml` as it is; the
+kubeconfig this install will use; your Google account; a path for Gojira's env
+file; the Gojira checkout), then four things: your GitHub organization, your GCP
+project, a region, a cluster name. From there it is buttons, in order: the
+GitHub App (the one pause only you can take), **Install Gojira** (terraform makes
+the cluster, about sixteen minutes), **Install** for the apps, **Open** for the
+room. [docs/install.md](docs/install.md) is that path step by step, with what
+each step needs from you and what it leaves behind. Read it before you press.
+
+Before you start you need: a throwaway GCP project with billing and Owner on it;
+a GitHub organization you administer; `gcloud`, `kubectl`, `gh`, `terraform`,
+`uv` and `crane` (no Docker), with `gcloud` and `gh` logged in; cabal's `cbl`
+from a checkout of tenishai/cabal; about an hour. The guide's
+[table](docs/install.md#before-you-start) has the notes on each.
+
 Nothing in `examples/stack.yaml` is edited: it carries `{org}`, `{project}`,
-`{region}` and `{cluster}`, and the profile fills them. The same from a terminal:
+`{region}` and `{cluster}`, and the profile fills them. Every app comes from a
+published image; nothing is built and nothing is cloned. Rerunning is safe:
+every step reads before it writes. The same from a terminal:
 
 ```bash
 .venv/bin/stack env examples/stack.yaml --env-file gojira.env --gojira-repo ../gojira \
@@ -36,16 +40,22 @@ Nothing in `examples/stack.yaml` is edited: it carries `{org}`, `{project}`,
     --env-file gojira.env --set org=… --set project=… --set region=… --set cluster=…
 ```
 
-[docs/install.md](docs/install.md) is the whole path, from an empty project
-through Gojira to the room, with the pauses that are yours. The stack file
-names published images; nothing is built and nothing is cloned. It needs a
-Gojira already installed and reachable from your current kube context, `gh`
-logged in to your org, `gcloud` on the project, and the one file you bring: the
-GitHub App's private key. Rerunning is safe: every step reads before it writes.
-`stack ui` puts the same steps behind buttons on `localhost:8097`.
-
 `examples/dogfood.yaml` is our own install: the same apps built from their
 source repos on our cluster. Read it for the shape; run the one above.
+
+## What a run does
+
+A run (**Install** on the page, or `stack install`) registers the cluster,
+connects each app in the file's order, waits for Gojira to provision it, applies
+the cluster objects and ConfigMaps the app needs, creates its Secrets from the
+sources the file names, waits for a person to merge the setup PR (or merges it,
+when told to), deploys when a reconnect came back empty, and waits for the pods.
+When an app is the switchboard (cabal), it catches the one-time bootstrap code
+from the pod's log, logs in, and mints the tokens the later apps need. When an
+app declares a `setup:` command (kobo), the run executes it in the app's pod
+once the pods are ready.
+
+Run it twice and the second run finds everything present and says so.
 
 ## Why
 
@@ -147,8 +157,7 @@ carries the old contract sha); the provision that follows regenerates it.
 ## Buttons
 
 ```
-pip install 'tenish-stack[ui]'
-stack ui            # http://127.0.0.1:8097
+.venv/bin/stack ui            # http://127.0.0.1:8097
 ```
 
 The same files behind buttons (stack#12). A **profile** is one install: a
@@ -156,8 +165,13 @@ name and paths — the stack file, and the kubeconfig and cloud account every
 call is pinned to, so nothing depends on a shell export (the wrong-context
 class of accident lives entirely in the shell). The list is
 `~/.config/stack/profiles.yaml`, or `$STACK_PROFILES`; it holds paths, never
-contents. A profile's page shows what its stack file says and three buttons:
+contents. A profile's page shows what its stack file says, and its buttons:
 
+- **Install Gojira** — when the profile's context has no Gojira, or no cluster
+  yet and the env file says terraform owns it, the page runs Gojira's own
+  `install.sh` from the checkout the profile names, with the env file the four
+  things wrote. Its lines stream like any run's. On an installed Gojira the same
+  button reads "Run install.sh again": the upgrade path, idempotent.
 - **Check** — preflight. Tools on PATH, every file the stack file names,
   whether gh is logged in and its token sees the repos' orgs (a token with
   no SSO grant lists nothing and says nothing), the kube context, and each
@@ -178,6 +192,8 @@ contents. A profile's page shows what its stack file says and three buttons:
   run's lines appear as they happen; a stop is the same sentence the terminal
   prints, in red. One run at a time, on localhost only; runs live while
   `stack ui` does.
+- **Open** — on a finished run, an app that declares a `door:` (kobo) gets a
+  card: the page holds the port-forward and the URL opens the room.
 
 The start-to-finish install, from an empty project through Gojira to the room,
 is [docs/install.md](docs/install.md).
@@ -185,12 +201,14 @@ is [docs/install.md](docs/install.md).
 ## What it needs
 
 `kubectl` on the install's context, `gh` logged in with access to the repos,
-for a stack with cabal, a `cbl` binary (`--cbl`, from cabal's own venv), and
-for `upgrade`, `crane` (its registry auth comes from your docker credential
-helpers: `gcloud auth configure-docker <host>` covers Artifact Registry).
-Gojira is reached through a port-forward of its Service unless `gojira.url`
-is set. Before touching anything the run names the kubectl context it will
-use and refuses one without Gojira's namespace; `gojira.kube_context` pins
+`gcloud` on the project, `terraform` for Install Gojira, for a stack with
+cabal a `cbl` binary (`--cbl`, from cabal's own venv), and for `upgrade`,
+`crane` (its registry auth comes from your docker credential helpers:
+`gcloud auth configure-docker <host>` covers Artifact Registry). Gojira is
+reached through a port-forward of its Service unless `gojira.url` is set.
+Before touching anything a run names the kubectl context it will use;
+`stack install` refuses one without Gojira's namespace, and the page offers
+Install Gojira there instead. `gojira.kube_context` pins
 the context (the dogfood file does), and every kubectl call answers or fails
 within seconds rather than waiting on a cluster that is not there. A stack file
 brings exactly one thing from your machine: the GitHub App's private key; its

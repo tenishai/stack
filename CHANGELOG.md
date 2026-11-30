@@ -66,6 +66,12 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The README reads first.** It opened with "onto a running Gojira" and `make install`
+  in gojira as step one, the order before the page existed. It now opens with the
+  quickstart as the guide has it (clone, sync, Gojira beside it, `stack ui`), the profile
+  and the four things, the buttons in order, and the one prerequisites list by reference
+  to the guide's table. The Buttons section names Install Gojira and Open; the pip line
+  for a package nobody has published is gone.
 - **Licence: MIT**, with the licence, NOTICE and community files a public repo
   carries (CONTRIBUTING with the DCO, SECURITY, CODE_OF_CONDUCT, SUPPORT,
   templates). (#19, #23)
