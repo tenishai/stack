@@ -9,7 +9,10 @@
    whether the env file's place mattered: it does not; then the kubeconfig went
    the same way). The four things are asked on the profile page's own card, not
    here. The settings form (an existing profile) edits all of them. #}
-<form class="stack" method="post" action="/profiles" id="profile-form">
+{# autocomplete=off and the reset on pageshow: a browser restores a reloaded form's
+   boxes by position, so after a pull that removed a box the text of the old third
+   box (the kubeconfig) appeared in the new third one (the Google account). #}
+<form class="stack" method="post" action="/profiles" id="profile-form" autocomplete="off">
   <div class="row">
     <div><label>Name</label><input type="text" name="name" value="{{ p.name if p else '' }}" {% if p %}readonly{% endif %} placeholder="sandbox" required>
       <p class="doc">A short word for this install. The files below are named after it.</p></div>
@@ -67,3 +70,6 @@
   </details>
   <button type="submit">{{ 'Save' if p else 'Add' }}</button>
 </form>
+{% if not p %}
+<script>window.addEventListener('pageshow', function () { document.getElementById('profile-form').reset(); });</script>
+{% endif %}

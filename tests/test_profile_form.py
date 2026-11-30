@@ -38,6 +38,7 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert 'name="stack_file"' not in page                   # the shipped stack file is read, not shown
     assert 'name="env_file"' not in page                     # the env file lives under the name, unasked
     assert 'name="kubeconfig"' not in page                   # the kubeconfig follows the cluster pick, unasked
+    assert 'autocomplete="off"' in page and "pageshow" in page   # a reload never restores a removed box's text into another
     assert 'value="me@example.com"' in page                  # the one account gcloud knows
     assert "Building the apps from source" in page           # --repos is folded away
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
