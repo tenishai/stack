@@ -209,6 +209,7 @@ class KubectlClient(Protocol):
 class GcloudClient(Protocol):
     def projects(self) -> list[dict[str, str]]: ...
     def account(self) -> str: ...
+    def accounts(self) -> list[str]: ...
 
 
 class KubectlCLI:
@@ -241,9 +242,11 @@ class KubectlCLI:
         """Every context the kubeconfig knows, as a pick for the page. A
         kubeconfig the profile named that is missing or unreadable is a
         ToolError the page shows as a note, not a page that breaks."""
-        out = _run([*self._base, "config", "get-contexts", "--no-headers"],
-                   check=False, timeout=30, env=self._env)
-        return [ln.split()[0] for ln in out.splitlines() if ln.strip() and ln.split()[0] != "CURRENT"]
+        # `-o name`, one per line: the table form marks the current context
+        # with a `*` in its first column, and the first-column read offered
+        # a cluster called "*" (found on the add-profile form, 2026-11-30).
+        out = _run([*self._base, "config", "get-contexts", "-o", "name"], check=False, timeout=30, env=self._env)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def namespace_exists(self, ns: str) -> bool:
         return subprocess.run([*self._base, "get", "ns", ns], capture_output=True, timeout=60,
@@ -347,6 +350,12 @@ class GcloudCLI:
         out = _run(["gcloud", "config", "list", "--format="
                     "value(core.account)"], check=False, timeout=30, env=self._env).strip()
         return out or "(not set)"
+
+    def accounts(self) -> list[str]:
+        """Every account gcloud is logged in as on this machine, for the
+        profile form's pick (one account = prefilled, several = offered)."""
+        out = _run(["gcloud", "auth", "list", "--format=value(account)"], check=False, timeout=30, env=self._env)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def projects(self) -> list[dict[str, str]]:
         out = _run(["gcloud", "projects", "list", "--format="

@@ -8,6 +8,15 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **The add-profile form asks a name.** The stranger run (2026-11-30) met twelve boxes labelled
+  with flag names and placeholders that were our own paths, and nothing on the page said what
+  a stack file, a kubeconfig or a repo clone was. The form now asks a name and offers a
+  cluster: the ones kubectl on the machine knows (a GKE pick fills its project, region and
+  name on the profile page) or a new one. The stack file that ships with the installer, the
+  Gojira clone beside it, the kubeconfig and env file paths (from the name) and the one
+  gcloud account are prefilled; every box has one line saying what it is and whether it must
+  exist; `--repos` is folded under "Building the apps from source"; the four things leave the
+  add form (the profile page's card asks them) and stay on the settings form.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
@@ -89,3 +98,10 @@ releases yet; everything is under Unreleased.
   <file> [app…]`. (#10, #14, #15)
 - Preflight: refuse a kube context without a Gojira; retry a failed provision;
   open the cabal tunnel on demand; watch the dispatched run. (#4, #6, #8)
+
+### Fixed
+
+- **The current kube context was offered as `*`.** `list_contexts` read the first column of
+  kubectl's table, where the current context is marked with a star; it reads `-o name` now.
+  Both picks (the env form's CLUSTER and the new add-profile form) carried it.
+

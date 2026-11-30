@@ -45,12 +45,16 @@ git clone https://github.com/tenishai/gojira ../gojira     # Gojira's own instal
 .venv/bin/stack ui
 ```
 
-`localhost:8097`. Add a profile: a name; the stack file
-`examples/stack.yaml` as it is (nothing in it is edited); the kubeconfig this
-install will use; your Google account (`CLOUDSDK_CORE_ACCOUNT`, when the machine
-has more than one); an env file path for Gojira's values, say
-`~/.config/stack/<name>/gojira.env` (it need not exist); and the Gojira
-checkout, `../gojira`.
+`localhost:8097`. Add a profile: a name, and leave the cluster on "a new
+cluster: this install makes it". The rest is prefilled from what the machine
+knows and each box says what it is: the stack file `examples/stack.yaml` as it
+is (nothing in it is edited); a kubeconfig of this install's own
+(`~/.kube-<name>/config`, written when the cluster exists); your Google
+account (the one gcloud is logged in as; a pick when there are several); an
+env file for Gojira's values (`~/.config/stack/<name>/gojira.env`, need not
+exist); the Gojira checkout `../gojira`; and cabal's `cbl`, the one box to
+type. Picking an existing GKE cluster instead fills its project, region and
+name on the next page.
 
 ## 2. Four things
 

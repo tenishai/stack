@@ -321,12 +321,16 @@ class FakeGcloud:
     projects the operator can see, as (projectId, display name) pairs."""
 
     def __init__(self, account: str = "me@example.com",
-                 projects: list[dict[str, str]] | None = None):
+                 projects: list[dict[str, str]] | None = None, accounts: list[str] | None = None):
         self._account = account
         self._projects = projects or []
+        self._accounts = [account] if accounts is None else list(accounts)
 
     def account(self) -> str:
         return self._account
+
+    def accounts(self) -> list[str]:
+        return list(self._accounts)
 
     def projects(self) -> list[dict[str, str]]:
         return list(self._projects)

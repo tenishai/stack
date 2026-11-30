@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-head">
   <h1>Profiles</h1>
-  <p class="muted" style="margin:0">One per install. A profile is a name and paths: the stack file stays the truth about the
-  install; the profile pins which kubeconfig and cloud account every call uses, so nothing depends on a shell export.</p>
+  <p class="muted" style="margin:0">One per install: a name, a cluster (or a new one), and the files on this machine
+  the install reads and writes. Nothing here is secret.</p>
 </div>
 
 {% if rows %}
@@ -34,7 +34,7 @@
 {% else %}
 <section class="stage rail-idle">
   <div class="stage-head"><div class="stage-meta"><h2 class="stage-title">Installs <span class="badge b-idle">none yet</span></h2>
-  <p class="stage-purpose">No profiles yet. Add the first one below: a stack file and the paths every call is pinned to.</p></div></div>
+  <p class="stage-purpose">No profiles yet. Add the first one below: a name is enough for a first install; the rest is prefilled.</p></div></div>
 </section>
 {% endif %}
 
@@ -42,7 +42,7 @@
   <div class="stage-head">
     <div class="stage-meta">
       <h2 class="stage-title">Add a profile</h2>
-      <p class="stage-purpose">Paths only, never contents. Saved to the profiles file on this machine.</p>
+      <p class="stage-purpose">A name is enough for a first install; every other box is prefilled and says what it is. Saved to the profiles file on this machine, paths only.</p>
     </div>
   </div>
   <div class="stage-body">
