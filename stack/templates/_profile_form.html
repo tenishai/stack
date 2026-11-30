@@ -28,9 +28,18 @@
     {% endif %}
   </div>
   <div class="row">
-    <div><label>Google account</label><input type="text" name="cloud_account" list="gcloud-accounts" value="{{ p.cloud_account if p else (d.accounts[0] if d.accounts and (d.accounts | length) == 1 else '') }}" placeholder="you@example.com">
-      <datalist id="gcloud-accounts">{% for a in d.accounts or [] %}<option value="{{ a }}">{% endfor %}</datalist>
-      <p class="doc">The account gcloud is logged in as (<span class="mono">gcloud auth login</span>). It only matters when this machine has more than one.</p></div>
+    {% set picked = p.cloud_account if p else d.account %}
+    {% set offered = (d.accounts or []) + ([picked] if picked and picked not in (d.accounts or []) else []) %}
+    <div><label>Google account</label>
+      {% if offered %}
+      <select name="cloud_account">
+        {% for a in offered %}<option value="{{ a }}"{% if a == picked %} selected{% endif %}>{{ a }}{% if a == d.account %} (gcloud uses it now){% endif %}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input type="text" name="cloud_account" value="{{ picked }}" placeholder="you@example.com">
+      {% endif %}
+      <p class="doc">The accounts gcloud on this machine is logged in as (<span class="mono">gcloud auth login</span>).
+        Every call this install makes runs as the pick, whatever gcloud is switched to later.</p></div>
   </div>
   {% if p %}
   <div class="row">

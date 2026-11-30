@@ -25,7 +25,8 @@ releases yet; everything is under Unreleased.
   Google account, and a reload no longer restores a removed box's text into the one now in
   its place (the kubeconfig path appeared in the Google account box after a pull). The
   repo-clones box (`--repos`, for developers building the apps from source) is on the
-  settings form only.
+  settings form only. The Google account is a pick of the accounts gcloud is logged in as,
+  the one it uses now picked (a box to type into on a machine without gcloud).
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster

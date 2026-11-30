@@ -311,7 +311,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
     def form_defaults() -> dict[str, Any]:
         """What the add-profile form can know without asking: the stack file
         that ships with the installer, the kubeconfig kubectl uses by default, the clusters that
-        kubeconfig knows, and the accounts gcloud is logged in as. Each is a
+        kubeconfig knows, and the accounts gcloud is logged in as (and which one it uses now). Each is a
         prefill or a pick, never a requirement; a missing tool is an empty
         list, not a page that breaks."""
         kc = default_kubeconfig()
@@ -321,10 +321,11 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             contexts = []
         try:
             accounts = gcloud(env={}).accounts()
+            active = gcloud(env={}).account()
         except Exception:
-            accounts = []
-        return {"stack_file": shipped_stack_file(),
-                "default_kubeconfig": kc, "contexts": contexts, "accounts": accounts}
+            accounts, active = [], ""
+        return {"stack_file": shipped_stack_file(), "default_kubeconfig": kc, "contexts": contexts,
+                "accounts": accounts, "account": active if active in accounts else ""}
 
     def index_rows():
         rows = []

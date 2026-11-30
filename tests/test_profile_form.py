@@ -19,13 +19,13 @@ SHIPPED = ROOT / "examples" / "stack.yaml"
 GKE = "gke_acme-agents_us-central1_gojira-sandbox"
 
 
-def _site(tmp_path, contexts=(GKE, "kind-kind"), accounts=("me@example.com",)):
+def _site(tmp_path, contexts=(GKE, "kind-kind"), accounts=("me@example.com",), account="me@example.com"):
     k = FakeKubectl()
     k.contexts = list(contexts)
     app = make_app(tmp_path / "p.yaml", Runner(),
                    perform=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("no run here")),
                    preflight=lambda s, t: [], kubectl=lambda *, env: k,
-                   gcloud=lambda *, env: FakeGcloud(accounts=list(accounts)))
+                   gcloud=lambda *, env: FakeGcloud(account=account, accounts=list(accounts)))
     site = TestClient(app)
     site.profiles_path = tmp_path / "p.yaml"
     return site
@@ -39,10 +39,10 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert 'name="env_file"' not in page                     # the env file lives under the name, unasked
     assert 'name="kubeconfig"' not in page                   # the kubeconfig follows the cluster pick, unasked
     assert 'autocomplete="off"' in page and "pageshow" in page   # a reload never restores a removed box's text into another
-    assert 'value="me@example.com"' in page                  # the one account gcloud knows
+    assert '<option value="me@example.com" selected>' in page   # the one account gcloud knows, picked
     assert 'name="repos"' not in page                        # --repos is a developer's, on settings only
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
-    for line in ("A short word for this install", "The account gcloud is logged in as"):
+    for line in ("A short word for this install", "The accounts gcloud on this machine is logged in as"):
         assert line in page
     assert 'name="cbl"' not in page                          # cabal is spoken to over HTTP; no binary to name
 
@@ -88,10 +88,24 @@ def test_a_typed_value_wins_over_the_picked_cluster_and_a_new_cluster_fills_noth
     assert "gojira-sandbox" not in text and "acme-agents" not in text
 
 
-def test_several_accounts_are_offered_and_none_is_presumed(tmp_path):
-    page = _site(tmp_path, accounts=("me@example.com", "work@example.com")).get("/").text
-    assert '<option value="me@example.com">' in page and '<option value="work@example.com">' in page
-    assert 'name="cloud_account" list="gcloud-accounts" value=""' in page
+def test_several_accounts_are_a_pick_with_the_one_gcloud_uses_now_picked(tmp_path):
+    """Shaz: "can we also have a picker for the google logins? Those are usually
+    in the same place" — gcloud auth list names them and marks the active one."""
+    site = _site(tmp_path, accounts=("me@example.com", "work@example.com"), account="work@example.com")
+    page = site.get("/").text
+    assert '<select name="cloud_account">' in page
+    assert '<option value="me@example.com">me@example.com</option>' in page
+    assert '<option value="work@example.com" selected>work@example.com (gcloud uses it now)</option>' in page
+    site.post("/profiles", data={"name": "sandbox", "context": "", "cloud_account": "me@example.com"})
+    assert "cloud_account: me@example.com" in site.profiles_path.read_text()
+    settings = site.get("/p/sandbox").text                      # the settings pick shows the profile's own
+    assert '<option value="me@example.com" selected>' in settings
+
+
+def test_an_account_gcloud_no_longer_lists_is_still_offered_on_settings(tmp_path):
+    site = _site(tmp_path, accounts=("me@example.com",))
+    site.post("/profiles", data={"name": "old", "context": "", "cloud_account": "gone@example.com"})
+    assert '<option value="gone@example.com" selected>' in site.get("/p/old").text
 
 
 def test_a_machine_without_kubectl_or_gcloud_still_renders_the_form(tmp_path):
@@ -100,7 +114,8 @@ def test_a_machine_without_kubectl_or_gcloud_still_renders_the_form(tmp_path):
     app = make_app(tmp_path / "p.yaml", Runner(), perform=lambda *a, **kw: None, preflight=lambda s, t: [],
                    kubectl=missing, gcloud=missing)
     page = TestClient(app).get("/").text
-    assert "a new cluster: this install makes it" in page and 'name="cloud_account"' in page
+    assert "a new cluster: this install makes it" in page
+    assert '<input type="text" name="cloud_account"' in page      # no gcloud: a box to type into, not an empty pick
 
 
 def test_the_current_context_is_listed_by_name_not_as_a_star(tmp_path, monkeypatch):

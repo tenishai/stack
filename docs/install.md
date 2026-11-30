@@ -44,8 +44,8 @@ uv venv .venv && uv sync --locked --extra ui
 ```
 
 `localhost:8097`. Add a profile: a name, and leave the cluster on "a new
-cluster: this install makes it". The one other box, your Google account, is
-prefilled with the one gcloud is logged in as (a pick when there are several).
+cluster: this install makes it". The one other box, your Google account, is a
+pick of the accounts gcloud is logged in as, with the one it uses now picked.
 Nothing else is asked. The profile reads the stack file that ships with the
 installer (`examples/stack.yaml`, the list of apps and their images; nothing in
 it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
