@@ -31,14 +31,16 @@
   <div class="row">
     <div><label>Stack file</label><input type="text" name="stack_file" value="{{ p.stack_file if p else (d.stack_file or '') }}" placeholder="examples/stack.yaml" required>
       <p class="doc">The list of apps to install and where their images come from. The one that ships with the installer is right as it is.</p></div>
-    <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo if p else (d.gojira_repo or '') }}" placeholder="../gojira">
-      <p class="doc">The tenishai/gojira clone from the quickstart (<span class="mono">git clone https://github.com/tenishai/gojira ../gojira</span>).
-        Install Gojira runs its install script.</p></div>
-  </div>
-  <div class="row">
     <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file if p else '' }}" placeholder="~/.config/stack/<name>/gojira.env">
       <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). It need not exist.</p></div>
   </div>
+  {% if p %}
+  <div class="row">
+    <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo }}" placeholder="">
+      <p class="doc">A developer's own tenishai/gojira checkout. Empty = the release the stack file names
+        (<span class="mono">gojira.version</span>), fetched into <span class="mono">~/.cache/stack/gojira/&lt;version&gt;</span>.</p></div>
+  </div>
+  {% endif %}
   {% if p %}
   <div class="row">
     <div><label>GitHub organization ({org})</label><input type="text" name="org" value="{{ p.org }}" placeholder="acme"></div>

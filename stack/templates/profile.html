@@ -72,7 +72,7 @@
       </table>
       <p class="muted" style="margin:8px 0 12px">The full walkthrough — permissions, why each, the webhook secret, verification — is in <span class="mono">{{ app_setup.doc }}</span>.</p>
       {% else %}
-      <p class="err" style="margin:8px 0 12px">No <span class="mono">docs/github-app-setup.md</span> in the profile's Gojira checkout (set <span class="mono">gojira_repo</span> in Profile settings); the App's settings live there.</p>
+      <p class="err" style="margin:8px 0 12px">No <span class="mono">docs/github-app-setup.md</span> to read: name the Gojira release as <span class="mono">gojira.version</span> in the stack file (fetched when the profile is added), or set <span class="mono">gojira_repo</span> in Profile settings; the App's settings live there.</p>
       {% endif %}
       <form method="post" action="/p/{{ profile.name }}/app-card" class="app-fields">
         <div class="knob"><label>GitHub App id</label>

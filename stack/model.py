@@ -222,6 +222,11 @@ class Gojira(BaseModel):
     # Service in `namespace` on the current kubectl context.
     url: str = ""
     kube_context: str = ""
+    # The Gojira release Install Gojira installs: a tag of tenishai/gojira,
+    # fetched once into ~/.cache/stack/gojira/<version> on the machine that
+    # presses. Empty = the profile's own checkout (gojira_repo) or the gojira
+    # clone under its repos dir, as before.
+    version: str = ""
 
 
 def reason(exc: BaseException) -> str:

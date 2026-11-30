@@ -27,7 +27,7 @@ registry and applies the manifests. Nothing is built.
 |---|---|
 | A GCP project with billing, and Owner on it | A throwaway. Gojira's identity gets broad IAM in it, and so does the room's. Fine for a sandbox and nowhere else. |
 | A GitHub organization you administer | The deploy repos, kobo's config repo and every agent repo are created there. |
-| `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
+| `git`, `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
 | `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. |
 | About an hour | Gojira's install is sixteen minutes of it; the rest is reading. |
 
@@ -40,7 +40,6 @@ registry and applies the manifests. Nothing is built.
 ```bash
 git clone https://github.com/tenishai/stack && cd stack
 uv venv .venv && uv sync --locked --extra ui
-git clone https://github.com/tenishai/gojira ../gojira     # Gojira's own install scripts
 .venv/bin/stack ui
 ```
 
@@ -51,7 +50,9 @@ is (nothing in it is edited); a kubeconfig of this install's own
 (`~/.kube-<name>/config`, written when the cluster exists); your Google
 account (the one gcloud is logged in as; a pick when there are several); an
 env file for Gojira's values (`~/.config/stack/<name>/gojira.env`, need not
-exist); and the Gojira checkout `../gojira`. Picking an existing GKE cluster instead fills its project, region and
+exist). Adding the profile fetches the Gojira release the stack file names
+(`gojira.version`) into `~/.cache/stack/gojira/<version>`: that is where
+Install Gojira runs from, and nothing is cloned by hand. Picking an existing GKE cluster instead fills its project, region and
 name on the next page.
 
 ## 2. Four things

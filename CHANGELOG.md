@@ -75,6 +75,13 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The Gojira checkout is fetched, not asked for.** The stack file names the release
+  (`gojira.version`, a tag of tenishai/gojira); adding a profile fetches it once into
+  `~/.cache/stack/gojira/<version>`, and Install Gojira, the App card and the env form read
+  from there. The "Gojira checkout" box leaves the add form (a developer's own checkout is
+  still `gojira_repo` in the settings form, and the repos dir's clone still wins); the
+  quickstart loses its `git clone … ../gojira` line. A render never clones; a press that
+  needs a fetch that failed says so.
 - **The README reads first.** It opened with "onto a running Gojira" and `make install`
   in gojira as step one, the order before the page existed. It now opens with the
   quickstart as the guide has it (clone, sync, Gojira beside it, `stack ui`), the profile
