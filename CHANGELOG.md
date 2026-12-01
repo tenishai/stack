@@ -148,6 +148,13 @@ releases yet; everything is under Unreleased.
   file says terraform makes it. Check says the same in plain words ("no cluster yet:
   Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
   KUBECONFIG riddle.
+- **kobo's cabal token stopped the install on cabal 0.5.2.** `cabal-token:service:kobo:operator`
+  asked cabal to mint a long-lived operator token, which cabal 0.5.2 refuses (its #403: "use
+  bootstrap or POST /auth/renew"); the old `cbl` path had hidden it. Scope `operator` is now
+  the operator token the run logged in with at bootstrap; the stranger's cabal identity sets
+  `operator_token_ttl_seconds` to 90 days, since kobo holds that token and does not renew it.
+  A configmap whose file changed (cabal's identity here) is updated and its app restarted to
+  read it, where "exists" used to leave the old one in place.
 - **The App card stored the key's path as typed.** `~/tenish-room.pem` passed Done (Python
   expands `~`) and stopped install.sh with "pem not found at ~/tenish-room.pem" (a shell
   string). The card stores the full path, and Install Gojira rewrites a `~` path it finds

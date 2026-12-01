@@ -724,6 +724,7 @@ class CraneCLI:
 class CabalClient(Protocol):
     def login(self, code: str) -> None: ...
     def mint(self, sub: str, scope: str, ttl_days: int) -> str: ...
+    def operator_token(self) -> str: ...   # the token login got: cabal mints no long-lived operator tokens (cabal#403)
 
 
 class HttpCabal:
@@ -790,6 +791,15 @@ class HttpCabal:
         self._token = str(body.get("access_token", ""))
         if not self._token:
             raise ToolError("cabal login did not return a token")
+
+    def operator_token(self) -> str:
+        """The operator token the bootstrap code was traded for. Since cabal 0.5.2
+        (#403) `mint-service` refuses operator scope; an app that must act as the
+        operator (kobo's switchboard) gets this token, which lives as long as
+        cabal's `[cabal] operator_token_ttl_seconds` says."""
+        if not self._token:
+            raise ToolError("cabal: not logged in (the bootstrap code was never traded)")
+        return self._token
 
     def mint(self, sub, scope, ttl_days) -> str:
         self.ensure_tunnel()

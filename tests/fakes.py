@@ -326,8 +326,15 @@ class FakeCabal:
         self.logged_in = code
 
     def mint(self, sub, scope, ttl_days):
+        if scope == "operator":
+            raise ToolError("cabal mint failed: mint-service doesn't mint operator tokens; use bootstrap or POST /auth/renew")
         self.minted.append((sub, scope, ttl_days))
         return f"h.{sub.replace(':', '-')}-{scope}.s"
+
+    def operator_token(self):
+        if not self.logged_in:
+            raise ToolError("cabal: not logged in (the bootstrap code was never traded)")
+        return f"h.operator-{self.logged_in}.s"
 
 
 class FakeGcloud:

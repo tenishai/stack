@@ -75,7 +75,7 @@ dependency order. Every Secret and ConfigMap value is a *source*, never a value:
 | `generate:<n>[:<name>]` | n random bytes, base64, made once and kept in `.generated/` (mode 600) beside the file; a named value is one value for every source in the stack that names it |
 | `gojira-token` | the install's own API token, read from Gojira's Secret |
 | `template:<path>` | a file with `{gojira_token}` filled in; relative like `file:` |
-| `cabal-token:<sub>:<scope>` | a 90-day service JWT minted on the cabal this run brought up |
+| `cabal-token:<sub>:<scope>` | a 90-day service JWT minted on the cabal this run brought up; scope `operator` is the operator token the run logged in with (cabal mints no long-lived operator tokens), which lasts `[cabal] operator_token_ttl_seconds` of cabal's identity file |
 | `literal:<text>` | the text itself; for names, never for secrets |
 
 An app with `cluster_objects` names files in its repo (cloned under `--repos`)

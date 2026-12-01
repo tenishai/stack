@@ -444,12 +444,25 @@ class Installer:
         return row
 
     def apply_configmaps(self, app: App) -> None:
+        """Each configmap the stack file names: created when absent, updated when
+        a key's value differs from what the file now says (and the app restarted
+        to read it, when it is running), left alone when equal. Configmaps carry
+        no secrets, so comparing them is plain reading."""
         for name, keys in app.configmaps.items():
+            data = {k: self.resolve(app, s, f"configmap {name}/{k}") for k, s in keys.items()}
             if self.c.kubectl.configmap_exists(app.namespace, name):
-                self.report.note(f"{app.name}: configmap {name} exists", self.o.say)
+                changed = [k for k, v in data.items() if self.c.kubectl.configmap_value(app.namespace, name, k) != v]
+                if not changed:
+                    self.report.note(f"{app.name}: configmap {name} exists", self.o.say)
+                    continue
+                self.c.kubectl.apply_configmap(app.namespace, name, data)
+                self.report.note(f"{app.name}: configmap {name} updated ({', '.join(changed)})", self.o.say)
+                _, total = self.c.kubectl.pods_ready(app.namespace)
+                if total:
+                    self.c.kubectl.restart(app.namespace, app.name)
+                    self.report.note(f"{app.name}: restarted to read configmap {name}", self.o.say)
                 continue
-            self.c.kubectl.apply_configmap(app.namespace, name,
-                                           {k: self.resolve(app, s, f"configmap {name}/{k}") for k, s in keys.items()})
+            self.c.kubectl.apply_configmap(app.namespace, name, data)
             self.report.note(f"{app.name}: configmap {name} created", self.o.say)
 
     def apply_secrets(self, app: App) -> None:
@@ -811,6 +824,13 @@ class Installer:
         if s.kind == "cabal-token":
             if self.c.cabal is None:
                 raise ToolError(f"{app.name}: needs a cabal token but cabal is not up yet")
+            if s.cabal_scope == "operator":
+                # cabal 0.5.2 (#403): operator tokens come from bootstrap only. The app
+                # gets the one this run logged in with; its life is cabal's
+                # [cabal] operator_token_ttl_seconds (the stranger file says 90 days).
+                self.o.say(f"  {app.name}: {label or s.arg} is the operator token this run logged in with "
+                           "(cabal mints no long-lived operator tokens; it lasts operator_token_ttl_seconds)")
+                return self.c.cabal.operator_token()
             return self.c.cabal.mint(s.cabal_sub, s.cabal_scope, self.o.token_ttl_days)
         raise ToolError(f"unknown source {s.kind}")
 

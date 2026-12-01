@@ -67,13 +67,42 @@ def test_the_dogfood_order_from_nothing(home):
     assert kubectl.secrets[("litellm", "litellm-secrets")] == {"LITELLM_MASTER_KEY": "sk-lite"}
     assert len(kubectl.secrets[("cabal", "cabal-secrets")]["CABAL_MASTER_KEY"]) == 44  # 32 bytes, base64
     assert cabal.logged_in == "ABC123"
-    assert cabal.minted == [("service:liminal", "secrets-fetch", 90), ("service:kobo", "operator", 90)]
+    assert cabal.minted == [("service:liminal", "secrets-fetch", 90)]          # operator scope is not minted
+    assert kubectl.secrets[("kobo", "kobo-cabal")]["CABAL_OPERATOR_TOKEN"] == "h.operator-ABC123.s"   # the login's token
+    assert any("operator token this run logged in with" in ln for ln in lines)
     assert kubectl.secrets[("kobo", "kobo-config")]["config.yaml"].startswith('gojira_token: "tok-123"')
     assert kubectl.applied == [str(home / "repos" / "kobo" / "k8s" / "cluster" / "rbac.yaml")]
     assert [c for c in github.calls if c.startswith("merge")] == [f"merge:https://github.com/o/{a}/pull/1"
                                                                   for a in ("litellm", "cabal", "liminal", "kobo")]
     assert report.waited_on == []
     assert "kobo: 1/1 pods ready" in "\n".join(lines)
+
+
+def test_a_changed_configmap_is_updated_and_the_app_restarted_to_read_it(home):
+    """The stranger run: cabal's identity file gained operator_token_ttl_seconds
+    after cabal was already up with the old one; "configmap exists" would have
+    left the one-hour identity in place and kobo's token dead within the hour."""
+    (home / "identity.toml").write_text("[cabal]\noperator_token_ttl_seconds = 3600\n")
+    stack = _stack(home, [{"name": "cabal", "repo": "o/cabal", "bootstrap": "cabal",
+                           "configmaps": {"cabal-config": {"identity.toml": f"file:{home}/identity.toml"}},
+                           "secrets": {"cabal-secrets": {"CABAL_MASTER_KEY": "generate:32"}}}])
+    kubectl = FakeKubectl()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config created" in "\n".join(lines)
+    assert not any(c.startswith("restart:") for c in kubectl.calls)
+    # the same again: exists, nothing restarted
+    kubectl.calls.clear()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config exists" in "\n".join(lines)
+    assert not any(c.startswith("restart:") for c in kubectl.calls)
+    # the file changed: updated, and cabal restarted to read it
+    (home / "identity.toml").write_text("[cabal]\noperator_token_ttl_seconds = 7776000\n")
+    kubectl.calls.clear()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config updated (identity.toml)" in "\n".join(lines)
+    assert "cabal: restarted to read configmap cabal-config" in "\n".join(lines)
+    assert kubectl.configmaps[("cabal", "cabal-config")]["identity.toml"].endswith("7776000")
+    assert "restart:cabal/cabal" in kubectl.calls
 
 
 def test_a_second_run_changes_nothing(home):

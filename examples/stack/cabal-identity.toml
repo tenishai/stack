@@ -3,6 +3,11 @@ host = "0.0.0.0"
 port = 7400
 data_dir = "/data"
 operator_id = "operator"   # the name cabal gives the first operator login
+# How long an operator login lasts. kobo holds the operator token the install
+# gives it (CABAL_OPERATOR_TOKEN) and does not renew it, and cabal mints no
+# long-lived operator tokens over HTTP (cabal#403): 90 days, like the service
+# tokens the install mints.
+operator_token_ttl_seconds = 7776000
 
 [litellm]
 api_base = "http://litellm.litellm.svc.cluster.local"
