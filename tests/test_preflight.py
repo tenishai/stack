@@ -136,6 +136,37 @@ apps:
     assert not any(c.what.startswith("kobo: Gojira") for c in checks)
 
 
+def test_the_org_config_repo_an_app_reads_at_boot_is_a_row(tmp_path):
+    """Shaz: "there's nothing in the installer that tells me what needs to be
+    there". kobo reads <org>/kobo-config at boot and never makes a fresh one when
+    the name answers; Check says whether it is absent (kobo makes it), this
+    install's, another install's (with what it names), or a rename forward."""
+    from stack.preflight import check_org_repos
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\norg_repo: "{org}/kobo-config"\ngcp_project: "{project}"\n')
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "{org}/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+""".replace("{org}", "acme"))
+    target.values = {"org": "acme", "project": "acme-agents", "region": "us-central1", "cluster": "gojira-sandbox"}
+    gh = FakeGitHub()
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "ok" and "first run makes it" in row.detail
+    gh.repos["acme/kobo-config"] = {"org.yaml": "gcp_project: acme-agents\ngojira_cluster: gojira-sandbox\n"}
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "ok" and "names this install" in row.detail
+    gh.repos["acme/kobo-config"] = {"org.yaml": "gcp_project: other-project\ngojira_cluster: other-cluster\n"}
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "warn" and "gcp_project=other-project" in row.detail and "reads it at boot" in row.detail
+    del gh.repos["acme/kobo-config"]
+    gh.forwards["acme/kobo-config"] = "acme/kobo-config-old-2026-08"
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "fail" and "forwards to acme/kobo-config-old-2026-08" in row.detail
+    # the four not set yet: nothing to name, no row, no error
+    target.values = {}
+    assert check_org_repos(stack, target, gh) == []
+
+
 def test_no_cluster_yet_is_a_warn_naming_what_install_gojira_makes(tmp_path, monkeypatch):
     """The stranger's Check before the cluster exists said FAIL "has no namespace
     'gojira'. Is KUBECONFIG the install's…": a riddle for a cluster terraform has

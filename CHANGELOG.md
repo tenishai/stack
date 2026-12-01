@@ -46,6 +46,12 @@ releases yet; everything is under Unreleased.
   release the stack file names; the example's placeholder id and pem path are never shown as
   an App (a file seeded from `gojira.env.example` starts with both blank). The apps table's
   column is "Version", not "Running": it is what the stack file names.
+- **Check names the org config repo kobo reads at boot.** kobo reads `<org>/kobo-config` when it
+  starts and only makes one when the name answers nothing; the stranger run met a renamed,
+  archived repo still answering the old name through GitHub's forward, and the room read
+  another cluster's file. Check now has a row for every app whose config template names an
+  `org_repo`: absent (the app's first run makes it), this install's, another install's with the
+  project and cluster it names, or a rename forward, which is a stop.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster

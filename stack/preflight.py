@@ -91,6 +91,69 @@ def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None]
     return out
 
 
+def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
+    """(app, org repo) for every app whose config template names an `org_repo`:
+    the repo the app reads its org-wide config from at boot and makes on its
+    first run when it is not there (kobo's <org>/kobo-config)."""
+    import yaml
+
+    from stack.site import fill
+    out = []
+    base = target.stack_file.parent
+    for app in stack.apps:
+        for obj in (*app.configmaps.values(), *app.secrets.values()):
+            for src in obj.values():
+                if src.kind != "template":
+                    continue
+                path = src.path if src.path.is_absolute() else base / src.path
+                if not path.exists():
+                    continue
+                try:
+                    doc = yaml.safe_load(fill(path.read_text(), target.values)) or {}
+                except (ValueError, yaml.YAMLError):
+                    continue        # the four are not set yet, or not YAML: nothing to name
+                repo = doc.get("org_repo") if isinstance(doc, dict) else None
+                if isinstance(repo, str) and "/" in repo:
+                    out.append((app.name, repo))
+    return out
+
+
+def check_org_repos(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
+    """The org config repo an app reads at boot (kobo: <org>/kobo-config). Absent,
+    the app makes it on its first run. Present, the app reads it and never makes a
+    fresh one: the row says what it names so another install's is told apart (the
+    stranger run, 2026-11-30: an archived repo of that name from another cluster,
+    renamed, still answered the old name through GitHub's forward; the room read
+    it at boot and wrote its values into the new repo it then made)."""
+    out = []
+    for app, repo in _org_repos(stack, target):
+        what = f"{app}: org config {repo}"
+        answers = github.repo_resolves(repo)
+        if not answers:
+            out.append(Check(what, "ok", f"not there yet; {app}'s first run makes it"))
+            continue
+        if answers != repo:
+            out.append(Check(what, "fail", f"the name forwards to {answers} (renamed): {app} clones the old name and reads "
+                                           f"that file at boot. Delete {answers}, or make {repo} first"))
+            continue
+        try:
+            import yaml
+            doc = yaml.safe_load(github.read_file(repo, "org.yaml")) or {}
+            names = {k: str(doc.get(k, "")) for k in ("gcp_project", "gojira_cluster")}
+        except (ToolError, yaml.YAMLError):
+            names = {}
+        mine = {"gcp_project": target.values.get("project", ""), "gojira_cluster": target.values.get("cluster", "")}
+        if names and all(names[k] == mine[k] for k in names if mine[k]):
+            out.append(Check(what, "ok", f"exists and names this install ({names['gcp_project']}, {names['gojira_cluster']}); "
+                                         f"{app} reads it at boot"))
+        else:
+            said = ", ".join(f"{k}={v or '?'}" for k, v in names.items()) or "its org.yaml could not be read"
+            out.append(Check(what, "warn", f"exists already and {app} reads it at boot instead of making a fresh one; "
+                                           f"it says {said}. Another install's? Edit it, or delete it so {app} makes "
+                                           "one (a rename keeps forwarding the old name)"))
+    return out
+
+
 def check_github(stack: Stack, github: GitHubClient) -> list[Check]:
     out = []
     try:
@@ -227,7 +290,9 @@ def _app_pem_in(env_file: Path | None) -> str:
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = check_tools(stack, target, which) + check_files(stack, target)
     try:
-        out += check_github(stack, GhCLI(target.env))
+        gh = GhCLI(target.env)
+        out += check_github(stack, gh)
+        out += check_org_repos(stack, target, gh)
     except ToolError as exc:
         out.append(Check("gh login", "fail", str(exc)))
     # The cluster row: a missing namespace is a different case from an unreadable

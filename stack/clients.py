@@ -420,6 +420,10 @@ class GitHubClient(Protocol):
     def login(self) -> str: ...
     def org_access(self, org: str) -> str: ...
     def orgs(self) -> list[str]: ...     # the organizations gh's account belongs to; [] when not logged in
+    # The full name GitHub answers for `repo` after any rename forward: the same
+    # name when it exists as such, the renamed repo's name when the old name
+    # forwards to it, "" when nothing answers. A clone follows the forward.
+    def repo_resolves(self, repo: str) -> str: ...
     # Slice 4 (the GitHub App pause card, criterion 3): the card's Done button runs
     # three checks. (a) the pem parses as a private key and (b) a JWT signed with it
     # answers GET /app with that id; both in one call so the card names a failure.
@@ -480,6 +484,9 @@ class GhCLI:
     def repo_exists(self, repo) -> bool:
         return subprocess.run(["gh", "repo", "view", repo, "--json", "name"], capture_output=True,
                               env=self._env).returncode == 0
+
+    def repo_resolves(self, repo) -> str:
+        return self._gh("api", f"repos/{repo}", "--jq", ".full_name", check=False).strip()
 
     def create_repo(self, repo) -> None:
         self._gh("repo", "create", repo, "--private",

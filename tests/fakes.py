@@ -171,6 +171,7 @@ class FakeGitHub:
         self.pr_files: dict[str, dict[str, str]] = {}
         self.user = "tester"                  # "" = not logged in
         self.user_orgs: list[str] = []        # what orgs() offers the four-things pick
+        self.forwards: dict[str, str] = {}    # old name -> renamed repo GitHub forwards it to
         self.org_denied: dict[str, str] = {}  # org -> why gh cannot see it
         self.refuse_merges = 0                # merge_pr: rule refusals before one succeeds
         self.merge_error: ToolError | None = None
@@ -189,6 +190,9 @@ class FakeGitHub:
 
     def repo_exists(self, repo):
         return repo in self.repos
+
+    def repo_resolves(self, repo):
+        return repo if repo in self.repos else self.forwards.get(repo, "")
 
     def create_repo(self, repo):
         self.calls.append(f"create:{repo}")
