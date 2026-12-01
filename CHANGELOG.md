@@ -144,6 +144,10 @@ releases yet; everything is under Unreleased.
   file says terraform makes it. Check says the same in plain words ("no cluster yet:
   Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
   KUBECONFIG riddle.
+- **The App card stored the key's path as typed.** `~/tenish-room.pem` passed Done (Python
+  expands `~`) and stopped install.sh with "pem not found at ~/tenish-room.pem" (a shell
+  string). The card stores the full path, and Install Gojira rewrites a `~` path it finds
+  in the file before running, saying so on a run line.
 - **The stack file named a place for the App's key.** `file:~/.config/stack/github-app.pem`
   while the App card had stored the key's real path; Install would have paused asking for a
   copy. A `file:` path may say `{app_pem}`: the key wherever the App card put it

@@ -236,6 +236,20 @@ def test_done_writes_id_and_path_and_card_goes_away(tmp_path):
     assert gh.calls == [f"app_identity:{APP_ID}", "covers:tenishai/gojira,tenishai/kobo-deploy"]
 
 
+def test_done_stores_the_keys_full_path_not_a_tilde(tmp_path, monkeypatch):
+    """The stranger typed ~/tenish-room.pem; Done passed (Python expands ~) and
+    install.sh stopped with "pem not found at ~/tenish-room.pem": Gojira's scripts
+    test the path as a shell string. The card stores the full path."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    site = _site(tmp_path, kubectl=_k8s(ns_exists=False), github=FakeGitHub(), ns_exists=False, app_lines=False)
+    pem = _rsa_pem(tmp_path)
+    typed = "~/" + str(Path(pem).relative_to(tmp_path))
+    r = site.post("/p/qa/app-card", data={"app_id": APP_ID, "app_pem": typed}, follow_redirects=False)
+    assert r.status_code == 303
+    vals = {ln.split("=", 1)[0]: ln.split("=", 1)[1] for ln in site.env.read_text().splitlines() if "=" in ln}
+    assert vals["GOJIRA_GITHUB_APP_PEM"] == pem and "~" not in vals["GOJIRA_GITHUB_APP_PEM"]
+
+
 # --- the pem's bytes never appear in a page or run line ---
 
 def test_pem_body_never_on_the_page(tmp_path):

@@ -823,6 +823,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
         def work(run: _runs.Run):
             run.add("head", "install.gojira")
+            # a pem path written as ~/… (an older card stored it as typed) is one
+            # install.sh cannot find: expand it in the file first, and say so
+            pem = _envfile.plain(_envfile.get(env_path.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+            if pem.startswith("~"):
+                _envfile.save_env_file(env_path, {"GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
+                run.add("info", f"GOJIRA_GITHUB_APP_PEM was {pem}; written as its full path, which install.sh can read")
             run.add("info", f"running {repo / 'scripts' / 'install.sh'} under the env file {env_path}")
             rc = _run_install(repo, target_env, run)
             if rc != 0:
@@ -905,10 +911,13 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         except ToolError as exc:
             return notice(request, 422, f"the App check failed: {exc}", level="warn",
                           link=f"/p/{name}", link_text=f"Back to {name}")
-        # pass: store only the id and the path, lossless for the rest of the file
+        # pass: store only the id and the path, lossless for the rest of the file.
+        # The path is stored expanded: Gojira's scripts test it as a shell string,
+        # where `~` is a character (the stranger typed ~/x.pem; Done passed, since
+        # Python expands it; install.sh stopped with "pem not found at ~/x.pem").
         try:
             _envfile.save_env_file(Path(profile.env_file).expanduser(),
-                                   {"GOJIRA_GITHUB_APP_ID": app_id, "GOJIRA_GITHUB_APP_PEM": pem})
+                                   {"GOJIRA_GITHUB_APP_ID": app_id, "GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
         except ToolError as exc:
             return notice(request, 422, f"checked, but could not write the env file: {exc}", level="warn",
                           link=f"/p/{name}", link_text=f"Back to {name}")
