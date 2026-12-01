@@ -246,8 +246,8 @@ class KubectlCLI:
         # 2026-10-14). Not on port-forward, which is meant to live.
         self._base = ["kubectl", *self._ctx, "--request-timeout=20s"]
 
-    def _k(self, *args: str, stdin: str | None = None, check: bool = True) -> str:
-        return _run([*self._base, *args], stdin=stdin, check=check, timeout=60, env=self._env)
+    def _k(self, *args: str, stdin: str | None = None, check: bool = True, timeout: int = 60) -> str:
+        return _run([*self._base, *args], stdin=stdin, check=check, timeout=timeout, env=self._env)
 
     def _exists(self, ns: str, kind: str, name: str) -> bool:
         return subprocess.run([*self._base, "-n", ns, "get", kind, name], capture_output=True, timeout=60,
@@ -338,8 +338,12 @@ class KubectlCLI:
                        "jsonpath={.spec.template.spec.containers[0].image}", check=False).strip()
 
     def restart(self, ns, deploy) -> None:
+        """Restart the deployment and wait for it to come back. The wait is given
+        five minutes by kubectl and a little more by us: a Recreate pod on
+        Autopilot can sit Pending for a node (the stranger run: cabal's restart
+        was cut off at the wrapper's sixty seconds while its pod was Pending)."""
         self._k("-n", ns, "rollout", "restart", f"deploy/{deploy}")
-        self._k("-n", ns, "rollout", "status", f"deploy/{deploy}", "--timeout=300s")
+        self._k("-n", ns, "rollout", "status", f"deploy/{deploy}", "--timeout=300s", timeout=330)
 
     def exec(self, ns, deploy, args) -> str:
         """Run `args` in the deployment's pod and return what it printed (both

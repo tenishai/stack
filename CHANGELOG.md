@@ -148,6 +148,16 @@ releases yet; everything is under Unreleased.
   file says terraform makes it. Check says the same in plain words ("no cluster yet:
   Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
   KUBECONFIG riddle.
+- **A restart was cut off at sixty seconds.** `restart` asked kubectl to wait five minutes for
+  the rollout and the wrapper around kubectl allowed sixty; cabal's pod was Pending for a node
+  on Autopilot and the run stopped with "did not answer in 60s". The wait now gets the time
+  it asks for.
+- **Every press rewrote one deploy-repo file and provisioned again.** Each upstream's
+  `k8s/base/deployment.yaml` carries an arm64 node selector from the dogfood; Gojira's setup
+  PR strips it (placement is Gojira's), and the installer copied the upstream's file back on
+  the next press, so every rerun re-provisioned every app. A base file the deploy repo already
+  has is Gojira's now and is left alone; `gojira.yaml` stays the installer's; a base file the
+  repo lacks is added.
 - **kobo's cabal token stopped the install on cabal 0.5.2.** `cabal-token:service:kobo:operator`
   asked cabal to mint a long-lived operator token, which cabal 0.5.2 refuses (its #403: "use
   bootstrap or POST /auth/renew"); the old `cbl` path had hidden it. Scope `operator` is now

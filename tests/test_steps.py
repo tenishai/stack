@@ -456,6 +456,32 @@ def test_a_deploy_repo_rerun_pushes_nothing(home):
     assert "cabal: deploy repo acme/cabal-deploy current" in "\n".join(lines)
 
 
+def test_a_base_file_gojira_rewrote_in_the_deploy_repo_is_left_alone(home):
+    """Every upstream's k8s/base/deployment.yaml carried an arm64 node selector
+    from the dogfood; Gojira's setup PR strips it (placement is Gojira's), and the
+    next press copied the upstream's file back and provisioned again, every
+    time. A base file the repo already has is Gojira's; gojira.yaml stays the
+    installer's; a base file the repo lacks is added."""
+    _upstream(home)
+    entry = {"name": "cabal", "repo": "tenishai/cabal", "image": "r/x:1", "deploy_repo": "acme/d"}
+    gojira, github = FakeGojira(), FakeGitHub()
+    _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    # Gojira's setup PR rewrote the deployment (stripped the selector)
+    github.repos["acme/d"]["k8s/base/deployment.yaml"] = "kind: Deployment\n# rewritten by Gojira\n"
+    github.calls.clear()
+    gojira.calls.clear()
+    _, _, lines = _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    assert github.repos["acme/d"]["k8s/base/deployment.yaml"] == "kind: Deployment\n# rewritten by Gojira\n"
+    assert not [c for c in github.calls if c.startswith("push")] and not [c for c in gojira.calls if c.startswith("provision")]
+    assert "cabal: deploy repo acme/d current" in "\n".join(lines)
+    # a contract change still reaches gojira.yaml; a new upstream base file is added
+    entry["contract"] = {"env": {"PORT": "8080"}}
+    (home / "repos" / "cabal" / "k8s" / "base" / "newfile.yaml").write_text("kind: ConfigMap\n")
+    _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    assert "PORT" in github.repos["acme/d"]["gojira.yaml"] and github.repos["acme/d"]["k8s/base/newfile.yaml"] == "kind: ConfigMap\n"
+    assert github.repos["acme/d"]["k8s/base/deployment.yaml"] == "kind: Deployment\n# rewritten by Gojira\n"
+
+
 def test_a_changed_contract_on_a_live_app_is_provisioned_again(home):
     """A rerun that changes the deploy repo (bab's BAB_PORT, 2026-11-06) must
     press provision: the push's CI fails the contract check by design, and an

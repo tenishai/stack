@@ -322,6 +322,20 @@ class Installer:
         if not self.c.github.repo_exists(app.deploy_repo):
             self.c.github.create_repo(app.deploy_repo)
             self.report.note(f"{app.name}: created deploy repo {app.deploy_repo}", self.o.say)
+        else:
+            # A k8s/base file the repo already has is Gojira's now: its setup PR
+            # rewrites what it owns there (node placement, probes, resources), and
+            # copying the upstream's copy back would undo that on every press and
+            # provision again (the stranger run: an arm64 selector in every
+            # upstream, stripped by Gojira, re-imposed by the installer, forever).
+            # gojira.yaml is the installer's and is kept current; a base file the
+            # repo lacks is added.
+            try:
+                present = set(self.c.github.list_dir(app.deploy_repo, "k8s/base"))
+            except ToolError:
+                present = set()
+            files = {p: t for p, t in files.items()
+                     if not (p.startswith("k8s/base/") and p[len("k8s/base/"):] in present)}
         changed = self.c.github.push_files(app.deploy_repo, files, f"deploy {app.image}")
         self.report.note(f"{app.name}: deploy repo {app.deploy_repo} "
                          + (f"updated ({changed} files)" if changed else "current"), self.o.say)
