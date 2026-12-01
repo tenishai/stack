@@ -148,6 +148,9 @@ releases yet; everything is under Unreleased.
   file says terraform makes it. Check says the same in plain words ("no cluster yet:
   Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
   KUBECONFIG riddle.
+- **The stranger's kobo had no switchboard.** The kobo config template named the tool gateway but
+  not cabal (`cabal_url`, `agent_endpoint_template`), so a shared thread between two agents would
+  have said "the switchboard is not configured". Both are in the template now.
 - **A restart was cut off at sixty seconds.** `restart` asked kubectl to wait five minutes for
   the rollout and the wrapper around kubectl allowed sixty; cabal's pod was Pending for a node
   on Autopilot and the run stopped with "did not answer in 60s". The wait now gets the time

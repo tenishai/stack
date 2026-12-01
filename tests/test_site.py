@@ -53,6 +53,8 @@ def test_the_stranger_file_loads_only_with_the_four_and_then_holds_no_token():
     tmpl = (ROOT / "examples" / "stack" / "kobo-config.template.yaml").read_text()
     for token in ("{org}", "{project}", "{app_id}", "{installation_id}", "{gojira_token}"):
         assert token in tmpl, token
+    # the switchboard (cabal) is wired, or shared threads say "not configured"; {name} is kobo's own token
+    assert "cabal_url: http://cabal.cabal.svc.cluster.local" in tmpl and "agent_endpoint_template" in tmpl
     assert "acme" not in tmpl and "<app id>" not in tmpl
     doc = yaml.safe_load(fill(tmpl, {**FOUR, "app_id": "7", "installation_id": "9", "gojira_token": "t"}))
     assert doc["org_repo"] == "myorg/kobo-config" and doc["gcp_project"] == "my-proj"
