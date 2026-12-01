@@ -24,7 +24,7 @@ TOKENS = ("org", "project", "region", "cluster")
 # Tokens a `template:` file may also carry; the installer fills them when it
 # writes the Secret (the App's id and installation id come from the env file
 # and GitHub, the token from Gojira). A stack file never carries them.
-LATE_TOKENS = ("gojira_token", "app_id", "installation_id")
+LATE_TOKENS = ("gojira_token", "app_id", "installation_id", "app_pem")
 _TOKEN = re.compile(r"\{(" + "|".join(TOKENS + LATE_TOKENS) + r")\}")
 
 

@@ -136,6 +136,19 @@ releases yet; everything is under Unreleased.
 - **Install Gojira was gated on a checkout the stranger no longer has.** Since the release is
   fetched at `gojira.version`, a new profile has no `gojira_repo`; the page still required one
   for the button and said "Set the profile's Gojira checkout". The env file is the only gate.
+- **A kubeconfig with nothing to read passed as an empty cluster.** The page probed one
+  namespace and took kubectl's "no" (really "connection refused": the stranger's
+  `~/.kube-<name>/config` is not there until terraform writes it) for a readable cluster
+  with no Gojira, and offered to install onto a cluster that did not exist. The page lists
+  the namespaces first; a cluster that cannot be listed is "no cluster yet" when the env
+  file says terraform makes it. Check says the same in plain words ("no cluster yet:
+  Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
+  KUBECONFIG riddle.
+- **The stack file named a place for the App's key.** `file:~/.config/stack/github-app.pem`
+  while the App card had stored the key's real path; Install would have paused asking for a
+  copy. A `file:` path may say `{app_pem}`: the key wherever the App card put it
+  (`GOJIRA_GITHUB_APP_PEM` in the env file), read when the run and the Check need it. The
+  shipped stack file says so.
 
 - **"rolled" meant the old pod.** A roll's done check read the deployment's image (already the
   new digest once CI applied it) and counted every ready pod in the namespace; under Recreate

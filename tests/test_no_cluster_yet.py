@@ -25,6 +25,27 @@ def test_an_unreadable_cluster_with_terraform_in_the_env_file_is_no_cluster_yet(
     assert "The install is not offered" not in page
 
 
+def test_a_kubeconfig_that_reads_nothing_is_no_cluster_yet_not_an_empty_cluster(tmp_path):
+    """The stranger's profile pins ~/.kube-<name>/config, not there until terraform
+    writes it; kubectl then talks to nothing and says "no" to a namespace probe
+    exactly as an empty cluster does. The page said "no Gojira on this cluster
+    yet" and offered to install onto a cluster that did not exist."""
+    from tests.fakes import FakeKubectl
+
+    class Nothing(FakeKubectl):
+        def namespaces(self):
+            return None                    # the real client: unreadable = None
+
+        def namespace_exists(self, ns):
+            return False                   # the real client: a non-zero exit, same as "not found"
+
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=Nothing())
+    _say_terraform(site)
+    page = site.get("/p/prod").text
+    assert "no cluster yet" in page and "no Gojira on this cluster yet" not in page
+    assert "makes the cluster first" in page
+
+
 def test_install_gojira_is_offered_without_a_checkout_on_the_profile(tmp_path):
     """The release is fetched at gojira.version since 7fef2fb, so a stranger's
     profile has no gojira_repo; the page still gated the button on it and said

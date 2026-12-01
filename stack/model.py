@@ -279,5 +279,7 @@ class Stack(BaseModel):
 
         from stack.site import fill
 
-        text = fill(Path(path).read_text(), values or {}, allow=())
+        # {app_pem} alone may stay in a stack file: it is the App's key wherever the
+        # App card stored it, filled at read time from the install's env file
+        text = fill(Path(path).read_text(), values or {}, allow=("app_pem",))
         return cls.model_validate(yaml.safe_load(text) or {})

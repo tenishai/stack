@@ -818,9 +818,27 @@ class Installer:
             out["installation_id"] = self._installation_id
         return out
 
-    def _path(self, s: Source) -> Path:
-        """A relative `file:`/`template:` path is relative to the stack file."""
+    def _path(self, s: Source, label: str = "") -> Path:
+        """A relative `file:`/`template:` path is relative to the stack file.
+        `{app_pem}` in the path is the App's key wherever the App card stored it
+        (GOJIRA_GITHUB_APP_PEM in the run's env file): the stranger keeps the key
+        where he likes and the stack file does not name a place."""
+        if "{app_pem}" in s.arg:
+            p = Path(s.arg.replace("{app_pem}", self._app_pem(label))).expanduser()
+            return p if p.is_absolute() else self.o.stack_dir / p
         return s.path if s.path.is_absolute() else self.o.stack_dir / s.path
+
+    def _app_pem(self, label: str) -> str:
+        from stack import envfile
+
+        if self.o.env_file is None or not self.o.env_file.exists():
+            raise ToolError(f"{label} names the App's key ({{app_pem}}) but this run has no env file to read "
+                            "GOJIRA_GITHUB_APP_PEM from (the profile's env file; --env-file on the command line)")
+        pem = envfile.plain(envfile.get(self.o.env_file.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+        if not pem:
+            raise ToolError(f"{label} names the App's key but {self.o.env_file} has no GOJIRA_GITHUB_APP_PEM yet "
+                            "(the App card stores it)")
+        return pem
 
     def _present(self, app: App, s: Source, label: str) -> Path:
         """The source's file, once it is there. A missing file is a pause, not a
@@ -828,10 +846,10 @@ class Installer:
         on_pause, and looks again every poll (or at once when the pause's event
         is set) until it appears or file_wait_seconds pass. The file's contents
         are read by the caller, after this, and go nowhere but the cluster."""
-        path = self._path(s)
+        why = f"{app.name}: {label or s.kind + ':' + s.arg}"
+        path = self._path(s, why)
         if path.exists():
             return path
-        why = f"{app.name}: {label or s.kind + ':' + s.arg}"
         self.o.say(f"  {why} needs {path}, which is not there; put it there and the run continues")
         event = self.o.on_pause(path, why)
         deadline = time.monotonic() + self.o.file_wait_seconds

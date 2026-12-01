@@ -88,7 +88,7 @@ apps:
           - roles/storage.admin
     secrets:
       kobo-github:
-        private-key.pem: file:~/.config/stack/github-app.pem     # the one file you bring (install.md step 2)
+        private-key.pem: file:{app_pem}     # the App's key, wherever the App card stored it (GOJIRA_GITHUB_APP_PEM)
       kobo-config:
         config.yaml: template:stack/kobo-config.template.yaml
       kobo-cabal:

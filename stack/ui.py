@@ -420,6 +420,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if stack is not None:
             try:
                 kc = kubectl(env=profile.target().env)
+                # list first: a kubeconfig with nothing to read (the file is not
+                # there yet, a dead server) answers "no" to a namespace probe just
+                # as an empty cluster does, and the stranger saw "no Gojira on this
+                # cluster yet" for a cluster that did not exist
+                if kc.namespaces() is None:
+                    raise ToolError("the cluster cannot be read")
                 if kc.namespace_exists(ns):
                     ready, total = kc.pods_ready(ns)
                     if total and ready == total:

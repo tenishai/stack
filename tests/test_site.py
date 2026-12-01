@@ -46,6 +46,7 @@ def test_the_stranger_file_loads_only_with_the_four_and_then_holds_no_token():
         assert app.deploy_repo == f"myorg/infra-{app.name}-deploy"
     assert s.apps[0].contract["env"]["VERTEX_PROJECT"] == "my-proj"
     assert "acme" not in path.read_text(), "the example carries tokens, not a sample org to edit"
+    assert "file:{app_pem}" in path.read_text(), "the App's key is wherever the App card stored it"
     # the kobo template carries the same four plus the App's two, nothing to edit by hand
     tmpl = (ROOT / "examples" / "stack" / "kobo-config.template.yaml").read_text()
     for token in ("{org}", "{project}", "{app_id}", "{installation_id}", "{gojira_token}"):

@@ -615,6 +615,23 @@ def test_a_template_takes_the_four_and_the_app_from_the_env_file(home):
     assert "installation_id:5141957:myorg" in github.calls
 
 
+def test_a_file_source_at_app_pem_reads_the_key_the_app_card_stored(home):
+    """`file:{app_pem}` is the App's key at the path the env file holds, wherever
+    the App card put it; the stack file names no place of its own."""
+    key = home / "keys" / "app.pem"
+    key.parent.mkdir()
+    key.write_text("KEY-BYTES-7f2a\n")
+    env_file = home / "gojira.env"
+    env_file.write_text(f"GOJIRA_GITHUB_APP_ID=5141957\nGOJIRA_GITHUB_APP_PEM={key}\n")
+    stack = _stack(home, [{"name": "kobo", "repo": "o/kobo",
+                           "secrets": {"kobo-github": {"private-key.pem": "file:{app_pem}"}}}])
+    kubectl = FakeKubectl()
+    _run(home, stack, kubectl=kubectl, merge_setup_prs=True, env_file=env_file)
+    assert kubectl.secrets[("kobo", "kobo-github")]["private-key.pem"] == "KEY-BYTES-7f2a"
+    with pytest.raises(ToolError, match="no env file"):
+        _run(home, stack, merge_setup_prs=True)
+
+
 def test_a_template_naming_the_app_without_an_env_file_stops_with_the_reason(home):
     (home / "kobo.tmpl").write_text('github_app_id: "{app_id}"\n')
     stack = _stack(home, [{"name": "kobo", "repo": "o/kobo",

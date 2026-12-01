@@ -136,6 +136,55 @@ apps:
     assert not any(c.what.startswith("kobo: Gojira") for c in checks)
 
 
+def test_no_cluster_yet_is_a_warn_naming_what_install_gojira_makes(tmp_path, monkeypatch):
+    """The stranger's Check before the cluster exists said FAIL "has no namespace
+    'gojira'. Is KUBECONFIG the install's…": a riddle for a cluster terraform has
+    not made yet. With the env file saying terraform makes it, the row is a warn
+    in plain words and the app rows say "Install Gojira first"."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    f = bindir / "kubectl"
+    f.write_text("#!/usr/bin/env bash\nexit 1\n")
+    f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.path.dirname(sys.executable)}")
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: o/kobo-deploy}
+""")
+    env = tmp_path / "gojira.env"
+    env.write_text("PROJECT=my-proj\nREGION=us-central1\nCLUSTER=gojira-sandbox\nGOJIRA_TERRAFORM=1\n")
+    target.env_file = env
+    checks = preflight(stack, target)
+    gojira = _by(checks, "Gojira")
+    assert gojira.status == "warn" and gojira.detail == "no cluster yet: Install Gojira makes gojira-sandbox in my-proj (us-central1)"
+    assert _by(checks, "kobo: Gojira").status == "warn" and "Install Gojira first" in _by(checks, "kobo: Gojira").detail
+    assert "KUBECONFIG" not in gojira.detail
+
+
+def test_the_apps_key_is_read_where_the_app_card_stored_it(tmp_path):
+    """file:{app_pem}: the stack file names no place for the App's key; the path
+    comes from the env file the App card wrote. The stranger kept his key at
+    ~/tenish-room.pem and the file said ~/.config/stack/github-app.pem."""
+    from stack.preflight import check_files
+    key = tmp_path / "keys" / "app.pem"
+    key.parent.mkdir()
+    key.write_text("-----BEGIN RSA PRIVATE KEY-----\nx\n")
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: o/kobo-deploy,
+     secrets: {kobo-github: {private-key.pem: "file:{app_pem}"}}}
+""")
+    row = _by(check_files(stack, target), "kobo: file:{app_pem}")
+    assert row.status == "warn" and "App card" in row.detail                 # no env file: not set yet
+    env = tmp_path / "gojira.env"
+    env.write_text(f"GOJIRA_GITHUB_APP_PEM={key}\n")
+    target.env_file = env
+    assert _by(check_files(stack, target), "kobo: file:{app_pem}").status == "ok"
+    key.unlink()
+    row = _by(check_files(stack, target), "kobo: file:{app_pem}")
+    assert row.status == "warn" and str(key) in row.detail                   # named, but not there
+
+
 def test_an_empty_cluster_is_a_plain_word_and_every_row_runs(tmp_path, monkeypatch):
     """Criterion 2 (Ember 09): a reachable cluster with no gojira namespace is a
     plain warn ("no Gojira on this cluster yet"), not the refusal, and every other

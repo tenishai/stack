@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from stack import envfile
 from stack.clients import (
     AppRow,
     GhCLI,
@@ -45,6 +46,17 @@ def check_files(stack: Stack, target: Target) -> list[Check]:
         for obj in (*app.configmaps.values(), *app.secrets.values()):
             for src in obj.values():
                 if src.kind in ("file", "template"):
+                    if "{app_pem}" in src.arg:
+                        # the App's key, wherever the App card stored it (GOJIRA_GITHUB_APP_PEM)
+                        pem = _app_pem_in(target.env_file)
+                        if not pem:
+                            out.append(Check(f"{app.name}: {src.kind}:{src.arg}", "warn",
+                                             "the App's key: the App card stores its path (GOJIRA_GITHUB_APP_PEM in the "
+                                             "env file); not set yet"))
+                            continue
+                        p = Path(src.arg.replace("{app_pem}", pem)).expanduser()
+                        named.append((f"{src.kind}:{src.arg}", p if p.is_absolute() else base / p))
+                        continue
                     named.append((f"{src.kind}:{src.arg}", src.path if src.path.is_absolute() else base / src.path))
         named += [(f, base / f) for f in app.base_files]
         for label, path in named:
@@ -188,6 +200,30 @@ class _NoGojira(GojiraClient):
         pass
 
 
+def _terraform_cluster(env_file: Path | None) -> dict[str, str] | None:
+    """What the env file says terraform makes (PROJECT/REGION/CLUSTER) when it
+    says GOJIRA_TERRAFORM=1 and names a CLUSTER; else None. The page's
+    no-cluster-yet reading, for the Check row."""
+    if env_file is None or not env_file.exists():
+        return None
+    try:
+        text = env_file.read_text()
+    except (OSError, ValueError):
+        return None
+    vals = {k: envfile.plain(envfile.get(text, k)) for k in ("PROJECT", "REGION", "CLUSTER", "GOJIRA_TERRAFORM")}
+    return vals if vals["GOJIRA_TERRAFORM"] == "1" and vals["CLUSTER"] else None
+
+
+def _app_pem_in(env_file: Path | None) -> str:
+    """The App's key path the env file holds (GOJIRA_GITHUB_APP_PEM), "" when none."""
+    if env_file is None or not env_file.exists():
+        return ""
+    try:
+        return envfile.plain(envfile.get(env_file.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+    except (OSError, ValueError):
+        return ""
+
+
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = check_tools(stack, target, which) + check_files(stack, target)
     try:
@@ -205,6 +241,12 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
         listed = kubectl.namespaces()
     except ToolError:
         listed = None
+    if listed is None and (made := _terraform_cluster(target.env_file)) is not None:
+        # no cluster yet: Install Gojira makes it; the rows say so in plain words
+        out.append(Check("Gojira", "warn", f"no cluster yet: Install Gojira makes {made['CLUSTER']} in "
+                                           f"{made['PROJECT'] or '<project>'} ({made['REGION'] or '<region>'})"))
+        out += [Check(f"{app.name}: Gojira", "warn", "not installed yet — Install Gojira first") for app in stack.apps]
+        return out
     if listed is not None and stack.gojira.namespace not in listed:
         out.append(Check("Gojira", "warn", "no Gojira on this cluster yet"))
         # empty cluster: what is missing is Gojira itself, so the app rows say so
