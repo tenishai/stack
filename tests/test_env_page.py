@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from stack.profiles import Profiles
 from stack.runs import Runner
 from stack.ui import make_app
-from tests.fakes import FakeGcloud, FakeKubectl
+from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 GOJIRA = ROOT.parent / "gojira"
@@ -50,9 +51,10 @@ def site(tmp_path):
     # instead of surfacing as an empty pick on a real machine (Ember 06, item 1)
     app = make_app(tmp_path / "p.yaml", runner,
                    perform=lambda *a, **k: _noop(), preflight=lambda s, t: [],
-                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: gcloud)
+                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: gcloud, github=lambda **kw: FakeGitHub())
     client = TestClient(app)
     client.gcloud, client.kubectl, client.env = gcloud, kubectl, env
+    client.profiles_path = tmp_path / "p.yaml"
     # register the profile pointing at our env file
     client.post("/profiles", data={"name": "prod", "stack_file": str(stack_file),
                                    "kubeconfig": str(kubeconfig), "env_file": str(env)})
@@ -119,17 +121,25 @@ def test_saving_a_trailing_comment_is_refused_and_leaves_file_untouched(site):
 
 
 def test_env_page_without_an_env_file_says_so(site):
-    # a profile with no env file: the page points to Profile settings
+    # a profile with no env file (an older profiles file; the add form gives
+    # every new profile one): the page points to Profile settings
     site.post("/profiles", data={"name": "bare", "stack_file": "/no/such/stack.yaml"})
+    book = Profiles.load(site.profiles_path)
+    book.put(book.get("bare").model_copy(update={"env_file": ""}))
+    book.save(site.profiles_path)
     page = site.get("/p/bare/env").text
     assert "no env file" in page or "Gojira env file" in page
     assert "Profile settings" in page
 
 
 def test_env_page_without_kubeconfig_says_so(site, tmp_path):
-    # no kubeconfig pinned: the CLUSTER pick is a note, not a silent empty
+    # no kubeconfig pinned (an older profiles file; the add form gives every new
+    # profile one): the CLUSTER pick is a note, not a silent empty
     site.post("/profiles", data={"name": "naked", "stack_file": str(tmp_path / "x.yaml"),
                                  "env_file": str(site.env)})
+    book = Profiles.load(site.profiles_path)
+    book.put(book.get("naked").model_copy(update={"kubeconfig": ""}))
+    book.save(site.profiles_path)
     page = site.get("/p/naked/env").text
     assert "no kubeconfig" in page
 

@@ -222,6 +222,11 @@ class Gojira(BaseModel):
     # Service in `namespace` on the current kubectl context.
     url: str = ""
     kube_context: str = ""
+    # The Gojira release Install Gojira installs: a tag of tenishai/gojira,
+    # fetched once into ~/.cache/stack/gojira/<version> on the machine that
+    # presses. Empty = the profile's own checkout (gojira_repo) or the gojira
+    # clone under its repos dir, as before.
+    version: str = ""
 
 
 def reason(exc: BaseException) -> str:
@@ -274,5 +279,7 @@ class Stack(BaseModel):
 
         from stack.site import fill
 
-        text = fill(Path(path).read_text(), values or {}, allow=())
+        # {app_pem} alone may stay in a stack file: it is the App's key wherever the
+        # App card stored it, filled at read time from the install's env file
+        text = fill(Path(path).read_text(), values or {}, allow=("app_pem",))
         return cls.model_validate(yaml.safe_load(text) or {})

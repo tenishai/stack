@@ -17,6 +17,7 @@ from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 NS = "gojira"
 STACK = '''gojira:
   kube_context: gke_{project}_{region}_{cluster}
+  version: v1.3.1
 cluster:
   name: "{cluster}"
   gcp_project: "{project}"
@@ -42,7 +43,8 @@ EXAMPLE = ("# Gojira install values\nPROJECT=my-gcp-project\nREGION=us-central1\
 FOUR = {"org": "myorg", "gcp_project": "my-proj", "region": "us-central1", "cluster": "gojira-sandbox"}
 
 
-def _site(tmp_path, *, with_values=False, env_exists=False):
+def _site(tmp_path, *, with_values=False, env_exists=False, orgs=(), projects=()):
+    tmp_path.mkdir(exist_ok=True)
     stack_file = tmp_path / "stack.yaml"
     stack_file.write_text(STACK)
     gojira = tmp_path / "gojira"
@@ -61,9 +63,10 @@ def _site(tmp_path, *, with_values=False, env_exists=False):
         "tenishai/litellm-deploy": {"gojira.yaml": "app: litellm\nidentity:\n  gsa: a@b\n  gcp_roles: [roles/aiplatform.user]\n"},
         "tenishai/kobo": {"gojira.yaml": "app: kobo\ncluster_roles: [kobo-room]\n"},
     })
+    github.user_orgs = list(orgs)
     kubectl = FakeKubectl()   # no namespaces: an empty cluster
     app = make_app(profiles, Runner(), github=lambda **kw: github, kubectl=lambda **kw: kubectl,
-                   gcloud=lambda **kw: FakeGcloud())
+                   gcloud=lambda **kw: FakeGcloud(projects=[dict(p) for p in projects]))
     return TestClient(app), profiles, env_file, github
 
 
@@ -71,11 +74,37 @@ def test_the_card_asks_the_four_and_the_stack_file_reads_only_with_them(tmp_path
     client, profiles, env_file, _ = _site(tmp_path)
     r = client.get("/p/qa")
     assert r.status_code == 200
-    # the file carries tokens and the profile has none: the page says which, instead of a Gojira strip
-    assert "needs values for {org}" in r.text
+    # the file carries tokens and the profile has none: the card asks for them and
+    # nothing is red (the stranger met "needs values for {org}… or pass --set" in
+    # a red box on the page that was about to ask for exactly those)
+    assert "needs values for" not in r.text and 'class="err"' not in r.text
     assert 'name="org"' in r.text and 'name="gcp_project"' in r.text and 'name="region"' in r.text and 'name="cluster"' in r.text
-    assert "Save and write the env file" in r.text
-    assert "not written yet" in r.text
+    assert 'action="/p/qa/values"' in r.text and ">Save</button>" in r.text
+    assert "What was written" not in r.text and "not written" not in r.text   # nothing written yet: no receipt
+    assert '<input type="text" name="org"' in r.text                # gh offers no org: a box
+    assert '<input type="text" name="gcp_project"' in r.text        # gcloud offers no project: a box
+
+
+def test_the_org_and_the_project_are_picks_when_gh_and_gcloud_offer_them(tmp_path):
+    """Shaz on the profile page: the same lens as the add form. gh knows the orgs
+    its account belongs to and gcloud the projects the account can see."""
+    client, profiles, env_file, _ = _site(tmp_path, orgs=("myorg", "otherorg"),
+                                          projects=({"projectId": "my-proj", "name": "My Project"},
+                                                    {"projectId": "other", "name": "other"}))
+    r = client.get("/p/qa")
+    assert '<select name="org">' in r.text and '<option value="myorg">myorg</option>' in r.text
+    assert '<select name="gcp_project">' in r.text and '<option value="my-proj">my-proj (My Project)</option>' in r.text
+    assert '<option value="other">other</option>' in r.text
+    assert r.text.count('<option value="" selected>pick one</option>') == 2   # none presumed
+    assert client.post("/p/qa/values", data=FOUR, follow_redirects=False).status_code == 303
+    r = client.get("/p/qa")
+    assert '<option value="myorg" selected>' in r.text and '<option value="my-proj" selected>' in r.text
+    assert "pick one" not in r.text
+    assert "What was written for Gojira" in r.text            # the receipt, folded, now that there is one
+    # a saved org gh no longer lists is still offered, selected
+    client2, *_ = _site(tmp_path / "two", with_values=True, orgs=("otherorg",), projects=())
+    r = client2.get("/p/qa")
+    assert '<option value="myorg" selected>' in r.text and '<option value="my-proj" selected>' in r.text
 
 
 def test_one_press_saves_the_four_and_writes_the_env_file_from_the_example(tmp_path):
@@ -91,6 +120,7 @@ def test_one_press_saves_the_four_and_writes_the_env_file_from_the_example(tmp_p
     assert "GOJIRA_GRANTABLE_ROLES=roles/aiplatform.user,roles/storage.admin\n" in text
     assert "GOJIRA_GRANTABLE_CLUSTER_ROLES=kobo-room\n" in text
     assert "GOJIRA_CI_RUNNER=\n" in text    # the example's other knobs ride along, docs and all
+    assert "GOJIRA_GITHUB_APP_ID=\n" in text and "GOJIRA_GITHUB_APP_PEM=\n" in text   # the example's placeholders are no App
     # the contracts were read from GitHub (no clone anywhere)
     assert "tenishai/litellm-deploy" in github.repos and "tenishai/kobo" in github.repos
     # the page now reads the stack file with the four and shows the env file's truth
@@ -128,6 +158,25 @@ def test_a_missing_value_or_env_file_is_a_sentence_not_a_write(tmp_path):
     assert Profiles.load(profiles).get("qa").org == "myorg"
 
 
+def test_the_app_card_after_the_four_speaks_to_the_stranger(tmp_path):
+    """The stranger at the App card met red text, "save the .pem next to your Gojira
+    checkout" (he has none), a path into ~/.cache for the walkthrough, the example's
+    placeholders 1234567 / ./github-app.pem shown as if set, and a link to make the
+    App in the apps' upstream org rather than his own."""
+    client, profiles, env_file, _ = _site(tmp_path)
+    assert client.post("/p/qa/values", data=FOUR, follow_redirects=False).status_code == 303
+    page = client.get("/p/qa").text
+    assert 'action="/p/qa/app-card"' in page
+    assert 'name="app_id" value=""' in page and 'name="app_pem" value=""' in page
+    assert "github.com/organizations/myorg/settings/apps/new" in page            # his org, not tenishai
+    assert "next to your Gojira checkout" not in page and "~/.config/stack/qa/" in page
+    # an older file still holding the example's pair reads as no App either
+    env_file.write_text(env_file.read_text().replace("GOJIRA_GITHUB_APP_ID=\n", "GOJIRA_GITHUB_APP_ID=1234567\n")
+                        .replace("GOJIRA_GITHUB_APP_PEM=\n", "GOJIRA_GITHUB_APP_PEM=./github-app.pem\n"))
+    page = client.get("/p/qa").text
+    assert 'name="app_id" value=""' in page and "1234567" not in page
+
+
 def test_the_card_is_gone_once_gojira_is_installed(tmp_path):
     client, profiles, env_file, _ = _site(tmp_path, with_values=True, env_exists=True)
     k = FakeKubectl(ready={NS: (1, 1)})
@@ -138,7 +187,7 @@ def test_the_card_is_gone_once_gojira_is_installed(tmp_path):
     r = TestClient(app).get("/p/qa")
     assert r.status_code == 200
     assert "is on this cluster" in r.text
-    assert "Save and write the env file" not in r.text
+    assert 'action="/p/qa/values"' not in r.text
 
 
 def test_a_stack_file_that_does_not_read_names_why_not_a_count(tmp_path):

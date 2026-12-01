@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import socket
+import subprocess
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import yaml
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -52,13 +55,70 @@ TEMPLATES.env.filters["short_image"] = short_image
 TEMPLATES.env.filters["image_parts"] = image_parts
 
 
-def _example_path(profile) -> Path | None:
+GOJIRA_REPO = "https://github.com/tenishai/gojira"
+
+
+def shipped_stack_file() -> str:
+    """The stack file that ships with the installer: what a profile reads unless
+    its settings name another. Empty when the checkout has none."""
+    shipped = Path(__file__).resolve().parent.parent / "examples" / "stack.yaml"
+    return str(shipped) if shipped.exists() else ""
+
+
+def default_env_file(name: str) -> str:
+    """Where a profile's gojira.env goes unless its settings say otherwise."""
+    return f"~/.config/stack/{name}/gojira.env"
+
+
+def default_kubeconfig() -> str:
+    """The kubeconfig kubectl reads on this machine: $KUBECONFIG's first entry
+    or ~/.kube/config. A profile on a cluster that file already knows uses it."""
+    return os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
+
+
+def new_cluster_kubeconfig(name: str) -> str:
+    """A kubeconfig of the install's own for a cluster it makes, so the new
+    cluster stays out of the person's other kubectl work."""
+    return f"~/.kube-{name}/config"
+
+
+def gojira_cache(version: str) -> Path:
+    """Where a fetched Gojira release lives on this machine."""
+    return Path(os.environ.get("STACK_CACHE", "~/.cache/stack")).expanduser() / "gojira" / version
+
+
+def fetch_gojira(version: str, dest: Path) -> None:
+    """A shallow clone of tenishai/gojira at the tag `version` into `dest`: the
+    install scripts, terraform, manifests, gojira.env.example and the App doc the
+    page reads. Nothing of the person's; a failed fetch leaves no half directory."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", version, GOJIRA_REPO, str(dest)],
+                       capture_output=True, text=True, env=tool_env(), timeout=300)
+    if r.returncode != 0:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise ToolError(f"could not fetch Gojira {version} from {GOJIRA_REPO}: {r.stderr.strip()[-200:]}")
+
+
+def _stack_gojira_version(stack_file: str) -> str:
+    """`gojira.version` read from the stack file as written: the four tokens need
+    not be filled for this one line, and a file that does not read is no version."""
+    try:
+        data = yaml.safe_load(Path(stack_file).expanduser().read_text())
+    except Exception:
+        return ""
+    gojira = data.get("gojira") if isinstance(data, dict) else None
+    return str((gojira or {}).get("version") or "").strip() if isinstance(gojira, dict) else ""
+
+
+def _example_path(profile, checkout: Path | None = None) -> Path | None:
     """The gojira.env.example the profile's Gojira checkout ships, when one is
     under its repos dir: the gojira repo the stack references (else the first
     clone under the repos dir). The repos dir is the source; a checkout the
     operator has elsewhere is not guessed at."""
     base = Path(profile.repos).expanduser() if profile.repos else None
     guesses = []
+    if checkout is not None:
+        guesses.append(checkout / "gojira.env.example")
     if getattr(profile, "gojira_repo", ""):
         guesses.append(Path(profile.gojira_repo).expanduser() / "gojira.env.example")
     if base is not None:
@@ -94,6 +154,15 @@ def level_of(run) -> str:
     if run is None or run.finished is None or not run.lines:
         return "idle"
     return {"ok": "ok", "warn": "warn", "fail": "fail"}.get(run.lines[-1].level, "idle")
+
+
+def _app_identity_in(path: Path) -> tuple[str, str]:
+    """The App id + pem path an env-shaped file carries, ("", "") when unreadable."""
+    try:
+        vals = _envfile.get_all(path.read_text())
+    except Exception:
+        return ("", "")
+    return (vals.get("GOJIRA_GITHUB_APP_ID", "").strip(), vals.get("GOJIRA_GITHUB_APP_PEM", "").strip())
 
 
 def _app_identity_of(profile: Profile) -> tuple[str, str]:
@@ -169,7 +238,7 @@ def _app_usable(app_id: str, app_pem: str) -> bool:
     return True
 
 
-def _app_setup_doc(profile: Profile) -> dict:
+def _app_setup_doc(profile: Profile, checkout: Path | None = None) -> dict:
     """The GitHub App settings, read from the checkout's docs/github-app-setup.md
     at render time (criterion 3: the table has changed twice this month, so the
     card renders the doc's current table, never a copy in our tree). Returns the
@@ -178,6 +247,8 @@ def _app_setup_doc(profile: Profile) -> dict:
     The checkout is profile.gojira_repo, else the gojira clone under the repos dir."""
     import re
     candidates = []
+    if checkout is not None:
+        candidates.append(checkout / "docs" / "github-app-setup.md")
     if profile.gojira_repo:
         candidates.append(Path(profile.gojira_repo).expanduser() / "docs" / "github-app-setup.md")
     if profile.repos:
@@ -201,7 +272,8 @@ def _app_setup_doc(profile: Profile) -> dict:
 def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
              perform: Callable = _runs.perform, preflight: Callable = _preflight.preflight,
              crane: Callable = CraneCLI, github: Callable = GhCLI,
-             kubectl: Callable = KubectlCLI, gcloud: Callable = GcloudCLI) -> FastAPI:
+             kubectl: Callable = KubectlCLI, gcloud: Callable = GcloudCLI,
+             fetch: Callable[[str, Path], None] = fetch_gojira) -> FastAPI:
     app = FastAPI(title="stack")
     runner = runner or _runs.Runner(profiles_path.parent / "runs")   # runs outlive the process (criterion 7)
 
@@ -210,6 +282,27 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     def load_profile(name: str) -> Profile | None:
         return Profiles.load(profiles_path).get(name)
+
+    def gojira_checkout(profile: Profile, fetching: bool = True) -> Path | None:
+        """The Gojira this profile installs from, in order: the profile's own
+        checkout (gojira_repo, a developer's); the gojira clone under its repos
+        dir; else the release the stack file names (gojira.version), fetched once
+        into ~/.cache/stack/gojira/<version>. `fetching=False` only looks (a page
+        render never clones); a press fetches, and a failed fetch is a ToolError
+        the press turns into a sentence."""
+        if profile.gojira_repo:
+            return Path(profile.gojira_repo).expanduser()
+        if profile.repos and (Path(profile.repos).expanduser() / "gojira" / "scripts" / "install.sh").exists():
+            return Path(profile.repos).expanduser() / "gojira"
+        version = _stack_gojira_version(profile.stack_file)
+        if not version:
+            return None
+        dest = gojira_cache(version)
+        if not (dest / "scripts" / "install.sh").exists():
+            if not fetching:
+                return None
+            fetch(version, dest)
+        return dest
 
     def notice(request: Request, status_code: int, text: str, *, title: str = "Not done",
                level: str = "fail", link: str = "", link_text: str = "") -> HTMLResponse:
@@ -226,26 +319,22 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     def form_defaults() -> dict[str, Any]:
         """What the add-profile form can know without asking: the stack file
-        that ships with the installer, the Gojira clone the quickstart puts
-        beside it, the kubeconfig kubectl uses by default, the clusters that
-        kubeconfig knows, and the accounts gcloud is logged in as. Each is a
+        that ships with the installer, the kubeconfig kubectl uses by default, the clusters that
+        kubeconfig knows, and the accounts gcloud is logged in as (and which one it uses now). Each is a
         prefill or a pick, never a requirement; a missing tool is an empty
         list, not a page that breaks."""
-        root = Path(__file__).resolve().parent.parent
-        shipped = root / "examples" / "stack.yaml"
-        gojira = root.parent / "gojira"
-        kc = os.environ.get("KUBECONFIG", "").split(os.pathsep)[0] or "~/.kube/config"
+        kc = default_kubeconfig()
         try:
             contexts = kubectl(env={}).list_contexts()
         except Exception:
             contexts = []
         try:
             accounts = gcloud(env={}).accounts()
+            active = gcloud(env={}).account()
         except Exception:
-            accounts = []
-        return {"stack_file": str(shipped) if shipped.exists() else "",
-                "gojira_repo": str(gojira) if (gojira / "scripts" / "install.sh").exists() else "",
-                "default_kubeconfig": kc, "contexts": contexts, "accounts": accounts}
+            accounts, active = [], ""
+        return {"stack_file": shipped_stack_file(), "default_kubeconfig": kc, "contexts": contexts,
+                "accounts": accounts, "account": active if active in accounts else ""}
 
     def index_rows():
         rows = []
@@ -260,9 +349,9 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         return page("index.html", request, rows=index_rows(), error="", defaults=form_defaults())
 
     @app.post("/profiles")
-    def save_profile(request: Request, name: str = Form(), stack_file: str = Form(),
+    def save_profile(request: Request, name: str = Form(), stack_file: str = Form(""),
                      kubeconfig: str = Form(""), cloud_account: str = Form(""), repos: str = Form(""),
-                     cbl: str = Form(""), env_file: str = Form(""), gojira_repo: str = Form(""),
+                     env_file: str = Form(""), gojira_repo: str = Form(""),
                      org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form(""),
                      context: str = Form("")):
         # A GKE context picked on the add form names three of the four things
@@ -270,10 +359,19 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         m = re.fullmatch(r"gke_([^_]+)_([^_]+)_(.+)", context.strip())
         if m:
             gcp_project, region, cluster = gcp_project or m[1], region or m[2], cluster or m[3]
+        # The add form asks for no path: the stack file is the one that ships
+        # with the installer, the env file lives under the profile's name, and
+        # the kubeconfig is the machine's own for a cluster it already knows or
+        # a file of the install's own for a cluster it makes. Profile settings
+        # may name others; a typed value wins.
+        name = name.strip()
+        stack_file = stack_file.strip() or shipped_stack_file()
+        env_file = env_file.strip() or default_env_file(name)
+        kubeconfig = kubeconfig.strip() or (default_kubeconfig() if context.strip() else new_cluster_kubeconfig(name))
         try:
-            profile = Profile(name=name.strip(), stack_file=stack_file.strip(), kubeconfig=kubeconfig.strip(),
-                              cloud_account=cloud_account.strip(), repos=repos.strip(), cbl=cbl.strip(),
-                              env_file=env_file.strip(), gojira_repo=gojira_repo.strip(),
+            profile = Profile(name=name, stack_file=stack_file, kubeconfig=kubeconfig,
+                              cloud_account=cloud_account.strip(), repos=repos.strip(),
+                              env_file=env_file, gojira_repo=gojira_repo.strip(),
                               org=org.strip(), gcp_project=gcp_project.strip(), region=region.strip(),
                               cluster=cluster.strip())
         except ValueError as exc:
@@ -282,6 +380,13 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         book = Profiles.load(profiles_path)
         book.put(profile)
         book.save(profiles_path)
+        # the Gojira release the stack file names is fetched now, once, so the
+        # pages that read it (the App card, the env form) never clone at render;
+        # a fetch that fails says so on the press that needs it
+        try:
+            gojira_checkout(profile)
+        except ToolError:
+            pass
         return RedirectResponse(f"/p/{profile.name}", status_code=303)
 
     @app.post("/profiles/{name}/delete")
@@ -315,6 +420,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if stack is not None:
             try:
                 kc = kubectl(env=profile.target().env)
+                # list first: a kubeconfig with nothing to read (the file is not
+                # there yet, a dead server) answers "no" to a namespace probe just
+                # as an empty cluster does, and the stranger saw "no Gojira on this
+                # cluster yet" for a cluster that did not exist
+                if kc.namespaces() is None:
+                    raise ToolError("the cluster cannot be read")
                 if kc.namespace_exists(ns):
                     ready, total = kc.pods_ready(ns)
                     if total and ready == total:
@@ -347,6 +458,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # the card is gone (the gate is passed); an unreadable cluster (unknown)
         # offers nothing, card or button.
         app_id, app_pem = _app_identity_of(profile)
+        checkout = gojira_checkout(profile, fetching=False)
+        # An env file seeded from gojira.env.example carries the example's own
+        # placeholder pair; that is no App, and the card must not show it as one
+        example = _example_path(profile, checkout)
+        if example is not None and (app_id, app_pem) == _app_identity_in(example):
+            app_id, app_pem = "", ""
         # The gate passes only once the App is verified (id + pem present, the
         # path exists, the key parses) AND Gojira is installed. An installed
         # cluster shows no card (the gate is passed; see note 13: qa renders the
@@ -354,23 +471,46 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # whenever the App is not usable; an unreadable cluster (unknown) offers
         # nothing, card or button.
         show_card = gojira_state != "installed" and gojira_state != "unknown" and not _app_usable(app_id, app_pem)
-        # the org the card links to: the org every app's repo lives in (the part
-        # before the first /), when they agree; else the first one.
+        # the org the card links to: the one the four things named (the App is
+        # made there, where the install makes its repos); before that, the org
+        # every app's repo lives in (the part before the first /) when they agree
         orgs = {a.repo.split("/")[0] for a in stack.apps} if stack is not None else set()
-        stack_org = next(iter(orgs)) if len(orgs) == 1 else (next(iter(orgs)) if orgs else "")
-        app_setup = _app_setup_doc(profile)
+        stack_org = profile.org or (next(iter(orgs)) if orgs else "")
+        app_setup = _app_setup_doc(profile, checkout)
+        # the walkthrough as a web page at the release the stack file names;
+        # a developer's own checkout keeps the local path
+        version = _stack_gojira_version(str(profile.target().stack_file)) if not profile.gojira_repo else ""
+        app_doc_url = f"{GOJIRA_REPO}/blob/{version}/docs/github-app-setup.md" if version else app_setup["doc"]
         # The four things (stack.site): shown as a card until Gojira is installed —
         # the env file Gojira installs from is written from them, so they come
         # first. The card reads back what the env file holds (never what a form
         # remembered): a missing file or knob shows as missing.
         show_values = gojira_state != "installed"
         env_has = _derived_in_env(profile)
+        # The card's picks: the orgs gh belongs to and the projects gcloud sees,
+        # read only while the card is shown; a tool that is not there is an
+        # empty pick (a box to type into), never a page that breaks.
+        gh_orgs: list[str] = []
+        projects: list[dict[str, str]] = []
+        if show_values:
+            try:
+                gh_orgs = github(env=profile.target().env).orgs()
+            except Exception:
+                gh_orgs = []
+            try:
+                projects = gcloud(env=profile.target().env).projects()
+            except Exception:
+                projects = []
+        # The stack file's tokens have no values yet and the card below asks for
+        # them: that is the page's first step, not an error to show in red.
+        needs_four = show_values and "needs values for" in error
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
                     runs=list(reversed(runs)), last_check=last_check, check_level=level_of(last_check),
                     busy=runner.active(), gojira_state=gojira_state, gojira_version=gojira_version,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
                     values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
+                    orgs=gh_orgs, projects=projects, needs_four=needs_four, app_doc_url=app_doc_url,
                     tokens=_site.TOKENS, defaults=form_defaults())
 
     @app.post("/p/{name}/values")
@@ -400,7 +540,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if stack is None:
             return notice(request, 422, f"saved on the profile, but the stack file does not read with them: {error}",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
-        example = _example_path(profile)
+        example = _example_path(profile, gojira_checkout(profile, fetching=False))
         env_path = Path(profile.env_file).expanduser()
         if not env_path.exists() and example is None:
             return notice(request, 422, f"{env_path} does not exist yet and no gojira.env.example was found to start "
@@ -460,7 +600,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 run.paused = None
 
             # The press is the review: PRs this run opens on the install's own repos are merged by it.
-            report = perform(target, "install", apps, merge_setup_prs=True, merge_pins=True, say=run.say,
+            report = perform(target, "install", apps, merge_setup_prs=True, merge_pins=True, say=run.say, now=run.set_now,
                              on_pause=on_pause, on_resume=on_resume)
             run.doors = list(report.doors)   # what to open now: a button per door on the run page
             run.add("ok", f"done: {len(report.done)} steps")
@@ -532,7 +672,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             raw = env_path.read_text()
 
         # docs: the example's one-liner where it has one, else the page's own
-        example = _example_path(profile)
+        example = _example_path(profile, gojira_checkout(profile, fetching=False))
         example_docs = _envfile.example_docs(example.read_text()) if example and example.exists() else {}
         docs = {k: (example_docs.get(k) or fallback) for k, fallback in _envfile.KNOWN_KNOBS}
         values = _envfile.get_all(raw) if raw else {k: "" for k, _ in _envfile.KNOWN_KNOBS}
@@ -627,7 +767,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             old, new = _runs.set_image(target, app_name, tag, crane(target.env))   # refuses before writing
             run.add("info", f"{app_name}: stack file now pins {new} (was {old})")
             report = perform(target, "upgrade", [app_name], merge_setup_prs=True, merge_pins=True, yes=yes,
-                             say=run.say)
+                             say=run.say, now=run.set_now)
             run.add("ok", f"done: {len(report.done)} steps")
 
         return _started(request, runner.start(name, "upgrade", f"{app_name} to {tag}", work))
@@ -656,7 +796,6 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if profile is None:
             return notice(request, 404, f"no profile {name!r}", title="No such profile", link="/", link_text="Profiles")
         env_path = Path(profile.env_file).expanduser() if profile.env_file else None
-        repo = Path(profile.gojira_repo).expanduser() if profile.gojira_repo else None
         # Refused before anything runs: name the thing that is missing, and only it.
         if env_path is None:
             return notice(request, 422, "Install Gojira needs the profile's env file (Gojira env file) set first",
@@ -664,12 +803,17 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if not env_path.exists():
             return notice(request, 422, f"no such env file: {env_path}", level="warn",
                           link=f"/p/{name}/env", link_text="Go to the env form")
-        # the checkout: gojira_repo if set, else the repos dir's gojira clone
-        if repo is None and profile.repos:
-            repo = Path(profile.repos).expanduser() / "gojira"
+        # the checkout: the profile's own, the repos dir's clone, or the release the
+        # stack file names, fetched now if it is not on this machine yet
+        try:
+            repo = gojira_checkout(profile)
+        except ToolError as exc:
+            return notice(request, 422, f"Install Gojira could not fetch Gojira: {exc}",
+                          level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         if repo is None or not (repo / "scripts" / "install.sh").exists():
-            return notice(request, 422, "Install Gojira needs the profile's Gojira checkout (gojira_repo) with a "
-                                        "scripts/install.sh; set it in Profile settings",
+            return notice(request, 422, "Install Gojira needs a Gojira checkout: name the release as gojira.version "
+                                        "in the stack file (fetched into ~/.cache/stack/gojira/<version>), or set "
+                                        "gojira_repo in Profile settings",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         stack, _ = stack_or_error(profile)
         target = profile.target()
@@ -679,6 +823,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
         def work(run: _runs.Run):
             run.add("head", "install.gojira")
+            # a pem path written as ~/… (an older card stored it as typed) is one
+            # install.sh cannot find: expand it in the file first, and say so
+            pem = _envfile.plain(_envfile.get(env_path.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+            if pem.startswith("~"):
+                _envfile.save_env_file(env_path, {"GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
+                run.add("info", f"GOJIRA_GITHUB_APP_PEM was {pem}; written as its full path, which install.sh can read")
             run.add("info", f"running {repo / 'scripts' / 'install.sh'} under the env file {env_path}")
             rc = _run_install(repo, target_env, run)
             if rc != 0:
@@ -761,10 +911,13 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         except ToolError as exc:
             return notice(request, 422, f"the App check failed: {exc}", level="warn",
                           link=f"/p/{name}", link_text=f"Back to {name}")
-        # pass: store only the id and the path, lossless for the rest of the file
+        # pass: store only the id and the path, lossless for the rest of the file.
+        # The path is stored expanded: Gojira's scripts test it as a shell string,
+        # where `~` is a character (the stranger typed ~/x.pem; Done passed, since
+        # Python expands it; install.sh stopped with "pem not found at ~/x.pem").
         try:
             _envfile.save_env_file(Path(profile.env_file).expanduser(),
-                                   {"GOJIRA_GITHUB_APP_ID": app_id, "GOJIRA_GITHUB_APP_PEM": pem})
+                                   {"GOJIRA_GITHUB_APP_ID": app_id, "GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
         except ToolError as exc:
             return notice(request, 422, f"checked, but could not write the env file: {exc}", level="warn",
                           link=f"/p/{name}", link_text=f"Back to {name}")

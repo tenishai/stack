@@ -16,6 +16,9 @@
 
 gojira:
   namespace: gojira
+  # The Gojira release Install Gojira installs (a tag of tenishai/gojira). The page
+  # fetches it once into ~/.cache/stack/gojira/<version>; nothing to clone by hand.
+  version: v1.3.1
   # Pin the context: your current kubectl context can be any cluster. This is the
   # name `gcloud container clusters get-credentials` writes for the cluster below.
   kube_context: gke_{project}_{region}_{cluster}
@@ -85,7 +88,7 @@ apps:
           - roles/storage.admin
     secrets:
       kobo-github:
-        private-key.pem: file:~/.config/stack/github-app.pem     # the one file you bring (install.md step 2)
+        private-key.pem: file:{app_pem}     # the App's key, wherever the App card stored it (GOJIRA_GITHUB_APP_PEM)
       kobo-config:
         config.yaml: template:stack/kobo-config.template.yaml
       kobo-cabal:

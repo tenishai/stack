@@ -1,12 +1,19 @@
 {% set p = profile if profile is defined else none %}
 {% set d = defaults if defaults is defined else {} %}
-{# One install's profile. Adding one asks a name and offers a cluster; the rest
-   is prefilled from what the machine already knows (the shipped stack file, the
-   Gojira clone beside the installer, the kubeconfig, the gcloud accounts) and
-   every box says in one line what it is and whether it must exist. The four
-   things are asked on the profile page's own card, not here; the settings form
-   (an existing profile) still edits them. #}
-<form class="stack" method="post" action="/profiles" id="profile-form">
+{# One install's profile. Adding one asks a name, offers a cluster and prefills
+   the Google account; every box says in one line what it is. No path is asked:
+   the stack file is the one that ships with the installer, the env file is
+   ~/.config/stack/<name>/gojira.env, and the kubeconfig is the machine's own
+   for a cluster it already knows or ~/.kube-<name>/config for one the install
+   makes (the stranger asked why he had to look at a list he could not edit, and
+   whether the env file's place mattered: it does not; then the kubeconfig went
+   the same way, then the repo clones a developer builds from). The four things
+   are asked on the profile page's own card, not here. The settings form (an
+   existing profile) edits all of them. #}
+{# autocomplete=off and the reset on pageshow: a browser restores a reloaded form's
+   boxes by position, so after a pull that removed a box the text of the old third
+   box (the kubeconfig) appeared in the new third one (the Google account). #}
+<form class="stack" method="post" action="/profiles" id="profile-form" autocomplete="off">
   <div class="row">
     <div><label>Name</label><input type="text" name="name" value="{{ p.name if p else '' }}" {% if p %}readonly{% endif %} placeholder="sandbox" required>
       <p class="doc">A short word for this install. The files below are named after it.</p></div>
@@ -21,27 +28,40 @@
     {% endif %}
   </div>
   <div class="row">
-    <div><label>Kubeconfig</label><input type="text" name="kubeconfig" value="{{ p.kubeconfig if p else '' }}" placeholder="~/.kube-<name>/config">
-      <p class="doc">The file kubectl keeps the cluster's address in. For a new cluster it need not exist: the install
-        writes it. A file of its own keeps this cluster out of your other kubectl work.</p></div>
-    <div><label>Google account</label><input type="text" name="cloud_account" list="gcloud-accounts" value="{{ p.cloud_account if p else (d.accounts[0] if d.accounts and (d.accounts | length) == 1 else '') }}" placeholder="you@example.com">
-      <datalist id="gcloud-accounts">{% for a in d.accounts or [] %}<option value="{{ a }}">{% endfor %}</datalist>
-      <p class="doc">The account gcloud is logged in as (<span class="mono">gcloud auth login</span>). It only matters when this machine has more than one.</p></div>
+    {% set picked = p.cloud_account if p else d.account %}
+    {% set offered = (d.accounts or []) + ([picked] if picked and picked not in (d.accounts or []) else []) %}
+    <div><label>Google account</label>
+      {% if offered %}
+      <select name="cloud_account">
+        {% for a in offered %}<option value="{{ a }}"{% if a == picked %} selected{% endif %}>{{ a }}{% if a == d.account %} (gcloud uses it now){% endif %}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input type="text" name="cloud_account" value="{{ picked }}" placeholder="you@example.com">
+      {% endif %}
+      <p class="doc">The accounts gcloud on this machine is logged in as (<span class="mono">gcloud auth login</span>).
+        Every call this install makes runs as the pick, whatever gcloud is switched to later.</p></div>
+  </div>
+  {% if p %}
+  <div class="row">
+    <div><label>Kubeconfig</label><input type="text" name="kubeconfig" value="{{ p.kubeconfig }}" placeholder="~/.kube-<name>/config">
+      <p class="doc">The file kubectl keeps the cluster's address in. A new profile gets the machine's own kubeconfig for a
+        cluster it already knows, or <span class="mono">~/.kube-&lt;name&gt;/config</span> for one the install makes
+        (written when the cluster exists; a file of its own keeps it out of your other kubectl work).</p></div>
   </div>
   <div class="row">
-    <div><label>Stack file</label><input type="text" name="stack_file" value="{{ p.stack_file if p else (d.stack_file or '') }}" placeholder="examples/stack.yaml" required>
-      <p class="doc">The list of apps to install and where their images come from. The one that ships with the installer is right as it is.</p></div>
-    <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo if p else (d.gojira_repo or '') }}" placeholder="../gojira">
-      <p class="doc">The tenishai/gojira clone from the quickstart (<span class="mono">git clone https://github.com/tenishai/gojira ../gojira</span>).
-        Install Gojira runs its install script.</p></div>
+    <div><label>Stack file</label><input type="text" name="stack_file" value="{{ p.stack_file }}" placeholder="examples/stack.yaml" required>
+      <p class="doc">The list of apps to install and where their images come from. A new profile reads the one that
+        ships with the installer; name your own copy here to install something else.</p></div>
+    <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file }}" placeholder="~/.config/stack/<name>/gojira.env">
+      <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). A new profile
+        gets <span class="mono">~/.config/stack/&lt;name&gt;/gojira.env</span>; move it here if you must.</p></div>
   </div>
   <div class="row">
-    <div><label>Gojira env file</label><input type="text" name="env_file" value="{{ p.env_file if p else '' }}" placeholder="~/.config/stack/<name>/gojira.env">
-      <p class="doc">Where the page writes Gojira's settings (project, cluster, the App's id and key). It need not exist.</p></div>
-    <div><label>cbl</label><input type="text" name="cbl" value="{{ p.cbl if p else '' }}" placeholder="~/cabal/.venv/bin/cbl">
-      <p class="doc">cabal's command-line client; the install logs in to cabal with it once. From a checkout of tenishai/cabal:
-        <span class="mono">uv venv .venv && uv sync</span>, then <span class="mono">.venv/bin/cbl</span>.</p></div>
+    <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo }}" placeholder="">
+      <p class="doc">A developer's own tenishai/gojira checkout. Empty = the release the stack file names
+        (<span class="mono">gojira.version</span>), fetched into <span class="mono">~/.cache/stack/gojira/&lt;version&gt;</span>.</p></div>
   </div>
+  {% endif %}
   {% if p %}
   <div class="row">
     <div><label>GitHub organization ({org})</label><input type="text" name="org" value="{{ p.org }}" placeholder="acme"></div>
@@ -52,29 +72,15 @@
     <div><label>Cluster ({cluster}; also its name in Gojira)</label><input type="text" name="cluster" value="{{ p.cluster }}" placeholder="gojira-sandbox"></div>
   </div>
   {% endif %}
-  <details>
-    <summary>Building the apps from source</summary>
-    <label>Repo clones</label><input type="text" name="repos" value="{{ p.repos if p else '' }}" placeholder="~/src/stack">
-    <p class="doc">A directory holding the apps' source checkouts (<span class="mono">--repos</span>). The shipped stack file
-      installs published images and needs none: leave it empty.</p>
-  </details>
+  {% if p %}
+  <div class="row">
+    <div><label>Repo clones</label><input type="text" name="repos" value="{{ p.repos }}" placeholder="~/src/stack">
+      <p class="doc">For developers building the apps from source: a directory holding the apps' own checkouts
+        (<span class="mono">--repos</span>). The shipped stack file installs published images and needs none.</p></div>
+  </div>
+  {% endif %}
   <button type="submit">{{ 'Save' if p else 'Add' }}</button>
 </form>
 {% if not p %}
-<script>
-(function () {
-  var f = document.getElementById('profile-form');
-  var name = f.querySelector('[name=name]'), ctx = f.querySelector('[name=context]');
-  var kube = f.querySelector('[name=kubeconfig]'), env = f.querySelector('[name=env_file]');
-  var dflt = {{ (d.default_kubeconfig or '~/.kube/config') | tojson }};
-  var touched = {};
-  [kube, env].forEach(function (i) { i.addEventListener('input', function () { touched[i.name] = true; }); });
-  function fill() {
-    var n = name.value.trim() || '<name>';
-    if (!touched.kubeconfig) { kube.value = ctx.value ? dflt : '~/.kube-' + n + '/config'; }
-    if (!touched.env_file) { env.value = '~/.config/stack/' + n + '/gojira.env'; }
-  }
-  name.addEventListener('input', fill); ctx.addEventListener('change', fill); fill();
-})();
-</script>
+<script>window.addEventListener('pageshow', function () { document.getElementById('profile-form').reset(); });</script>
 {% endif %}

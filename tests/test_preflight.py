@@ -59,11 +59,7 @@ apps:
 """)
     checks = check_tools(stack, target, which=lambda t: f"/usr/bin/{t}" if t != "crane" else None)
     assert _by(checks, "crane").status == "fail" and "brew install crane" in _by(checks, "crane").detail
-    assert "cbl" in _by(checks, "cbl").detail and _by(checks, "cbl").status == "fail"
-    target.cbl = str(tmp_path / "cbl")
-    assert _by(check_tools(stack, target, which=lambda t: t), "cbl").detail.startswith("no such file")
-    (tmp_path / "cbl").write_text("")
-    assert _by(check_tools(stack, target, which=lambda t: t), "cbl").status == "ok"
+    assert not [c for c in checks if c.what == "cbl"]     # cabal is spoken to over HTTP: no binary to ask for
 
 
 def test_github_names_the_sso_gap_and_the_repos_it_cannot_see(tmp_path):
@@ -138,6 +134,86 @@ apps:
     gojira = _by(checks, "Gojira")
     assert gojira.status == "fail" and "has no namespace 'gojira'" in gojira.detail and "KUBECONFIG" in gojira.detail
     assert not any(c.what.startswith("kobo: Gojira") for c in checks)
+
+
+def test_the_org_config_repo_an_app_reads_at_boot_is_a_row(tmp_path):
+    """Shaz: "there's nothing in the installer that tells me what needs to be
+    there". kobo reads <org>/kobo-config at boot and never makes a fresh one when
+    the name answers; Check says whether it is absent (kobo makes it), this
+    install's, another install's (with what it names), or a rename forward."""
+    from stack.preflight import check_org_repos
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\norg_repo: "{org}/kobo-config"\ngcp_project: "{project}"\n')
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "{org}/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+""".replace("{org}", "acme"))
+    target.values = {"org": "acme", "project": "acme-agents", "region": "us-central1", "cluster": "gojira-sandbox"}
+    gh = FakeGitHub()
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "ok" and "first run makes it" in row.detail
+    gh.repos["acme/kobo-config"] = {"org.yaml": "gcp_project: acme-agents\ngojira_cluster: gojira-sandbox\n"}
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "ok" and "names this install" in row.detail
+    gh.repos["acme/kobo-config"] = {"org.yaml": "gcp_project: other-project\ngojira_cluster: other-cluster\n"}
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "warn" and "gcp_project=other-project" in row.detail and "reads it at boot" in row.detail
+    del gh.repos["acme/kobo-config"]
+    gh.forwards["acme/kobo-config"] = "acme/kobo-config-old-2026-08"
+    row = _by(check_org_repos(stack, target, gh), "kobo: org config acme/kobo-config")
+    assert row.status == "fail" and "forwards to acme/kobo-config-old-2026-08" in row.detail
+    # the four not set yet: nothing to name, no row, no error
+    target.values = {}
+    assert check_org_repos(stack, target, gh) == []
+
+
+def test_no_cluster_yet_is_a_warn_naming_what_install_gojira_makes(tmp_path, monkeypatch):
+    """The stranger's Check before the cluster exists said FAIL "has no namespace
+    'gojira'. Is KUBECONFIG the install's…": a riddle for a cluster terraform has
+    not made yet. With the env file saying terraform makes it, the row is a warn
+    in plain words and the app rows say "Install Gojira first"."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    f = bindir / "kubectl"
+    f.write_text("#!/usr/bin/env bash\nexit 1\n")
+    f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.path.dirname(sys.executable)}")
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: o/kobo-deploy}
+""")
+    env = tmp_path / "gojira.env"
+    env.write_text("PROJECT=my-proj\nREGION=us-central1\nCLUSTER=gojira-sandbox\nGOJIRA_TERRAFORM=1\n")
+    target.env_file = env
+    checks = preflight(stack, target)
+    gojira = _by(checks, "Gojira")
+    assert gojira.status == "warn" and gojira.detail == "no cluster yet: Install Gojira makes gojira-sandbox in my-proj (us-central1)"
+    assert _by(checks, "kobo: Gojira").status == "warn" and "Install Gojira first" in _by(checks, "kobo: Gojira").detail
+    assert "KUBECONFIG" not in gojira.detail
+
+
+def test_the_apps_key_is_read_where_the_app_card_stored_it(tmp_path):
+    """file:{app_pem}: the stack file names no place for the App's key; the path
+    comes from the env file the App card wrote. The stranger kept his key at
+    ~/tenish-room.pem and the file said ~/.config/stack/github-app.pem."""
+    from stack.preflight import check_files
+    key = tmp_path / "keys" / "app.pem"
+    key.parent.mkdir()
+    key.write_text("-----BEGIN RSA PRIVATE KEY-----\nx\n")
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: o/kobo-deploy,
+     secrets: {kobo-github: {private-key.pem: "file:{app_pem}"}}}
+""")
+    row = _by(check_files(stack, target), "kobo: file:{app_pem}")
+    assert row.status == "warn" and "App card" in row.detail                 # no env file: not set yet
+    env = tmp_path / "gojira.env"
+    env.write_text(f"GOJIRA_GITHUB_APP_PEM={key}\n")
+    target.env_file = env
+    assert _by(check_files(stack, target), "kobo: file:{app_pem}").status == "ok"
+    key.unlink()
+    row = _by(check_files(stack, target), "kobo: file:{app_pem}")
+    assert row.status == "warn" and str(key) in row.detail                   # named, but not there
 
 
 def test_an_empty_cluster_is_a_plain_word_and_every_row_runs(tmp_path, monkeypatch):

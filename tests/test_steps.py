@@ -9,7 +9,7 @@ import yaml
 from stack.clients import AppRow, ToolError
 from stack.model import Stack
 from stack.steps import Clients, Installer, Options
-from tests.fakes import FakeCabal, FakeGitHub, FakeGojira, FakeKubectl
+from tests.fakes import FakeCabal, FakeCrane, FakeGitHub, FakeGojira, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 
@@ -67,13 +67,42 @@ def test_the_dogfood_order_from_nothing(home):
     assert kubectl.secrets[("litellm", "litellm-secrets")] == {"LITELLM_MASTER_KEY": "sk-lite"}
     assert len(kubectl.secrets[("cabal", "cabal-secrets")]["CABAL_MASTER_KEY"]) == 44  # 32 bytes, base64
     assert cabal.logged_in == "ABC123"
-    assert cabal.minted == [("service:liminal", "secrets-fetch", 90), ("service:kobo", "operator", 90)]
+    assert cabal.minted == [("service:liminal", "secrets-fetch", 90)]          # operator scope is not minted
+    assert kubectl.secrets[("kobo", "kobo-cabal")]["CABAL_OPERATOR_TOKEN"] == "h.operator-ABC123.s"   # the login's token
+    assert any("operator token this run logged in with" in ln for ln in lines)
     assert kubectl.secrets[("kobo", "kobo-config")]["config.yaml"].startswith('gojira_token: "tok-123"')
     assert kubectl.applied == [str(home / "repos" / "kobo" / "k8s" / "cluster" / "rbac.yaml")]
     assert [c for c in github.calls if c.startswith("merge")] == [f"merge:https://github.com/o/{a}/pull/1"
                                                                   for a in ("litellm", "cabal", "liminal", "kobo")]
     assert report.waited_on == []
     assert "kobo: 1/1 pods ready" in "\n".join(lines)
+
+
+def test_a_changed_configmap_is_updated_and_the_app_restarted_to_read_it(home):
+    """The stranger run: cabal's identity file gained operator_token_ttl_seconds
+    after cabal was already up with the old one; "configmap exists" would have
+    left the one-hour identity in place and kobo's token dead within the hour."""
+    (home / "identity.toml").write_text("[cabal]\noperator_token_ttl_seconds = 3600\n")
+    stack = _stack(home, [{"name": "cabal", "repo": "o/cabal", "bootstrap": "cabal",
+                           "configmaps": {"cabal-config": {"identity.toml": f"file:{home}/identity.toml"}},
+                           "secrets": {"cabal-secrets": {"CABAL_MASTER_KEY": "generate:32"}}}])
+    kubectl = FakeKubectl()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config created" in "\n".join(lines)
+    assert not any(c.startswith("restart:") for c in kubectl.calls)
+    # the same again: exists, nothing restarted
+    kubectl.calls.clear()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config exists" in "\n".join(lines)
+    assert not any(c.startswith("restart:") for c in kubectl.calls)
+    # the file changed: updated, and cabal restarted to read it
+    (home / "identity.toml").write_text("[cabal]\noperator_token_ttl_seconds = 7776000\n")
+    kubectl.calls.clear()
+    _, _, lines = _run(home, stack, kubectl=kubectl, cabal=FakeCabal(), merge_setup_prs=True)
+    assert "cabal: configmap cabal-config updated (identity.toml)" in "\n".join(lines)
+    assert "cabal: restarted to read configmap cabal-config" in "\n".join(lines)
+    assert kubectl.configmaps[("cabal", "cabal-config")]["identity.toml"].endswith("7776000")
+    assert "restart:cabal/cabal" in kubectl.calls
 
 
 def test_a_second_run_changes_nothing(home):
@@ -427,6 +456,32 @@ def test_a_deploy_repo_rerun_pushes_nothing(home):
     assert "cabal: deploy repo acme/cabal-deploy current" in "\n".join(lines)
 
 
+def test_a_base_file_gojira_rewrote_in_the_deploy_repo_is_left_alone(home):
+    """Every upstream's k8s/base/deployment.yaml carried an arm64 node selector
+    from the dogfood; Gojira's setup PR strips it (placement is Gojira's), and the
+    next press copied the upstream's file back and provisioned again, every
+    time. A base file the repo already has is Gojira's; gojira.yaml stays the
+    installer's; a base file the repo lacks is added."""
+    _upstream(home)
+    entry = {"name": "cabal", "repo": "tenishai/cabal", "image": "r/x:1", "deploy_repo": "acme/d"}
+    gojira, github = FakeGojira(), FakeGitHub()
+    _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    # Gojira's setup PR rewrote the deployment (stripped the selector)
+    github.repos["acme/d"]["k8s/base/deployment.yaml"] = "kind: Deployment\n# rewritten by Gojira\n"
+    github.calls.clear()
+    gojira.calls.clear()
+    _, _, lines = _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    assert github.repos["acme/d"]["k8s/base/deployment.yaml"] == "kind: Deployment\n# rewritten by Gojira\n"
+    assert not [c for c in github.calls if c.startswith("push")] and not [c for c in gojira.calls if c.startswith("provision")]
+    assert "cabal: deploy repo acme/d current" in "\n".join(lines)
+    # a contract change still reaches gojira.yaml; a new upstream base file is added
+    entry["contract"] = {"env": {"PORT": "8080"}}
+    (home / "repos" / "cabal" / "k8s" / "base" / "newfile.yaml").write_text("kind: ConfigMap\n")
+    _run(home, _stack(home, [entry]), gojira=gojira, github=github, merge_setup_prs=True)
+    assert "PORT" in github.repos["acme/d"]["gojira.yaml"] and github.repos["acme/d"]["k8s/base/newfile.yaml"] == "kind: ConfigMap\n"
+    assert github.repos["acme/d"]["k8s/base/deployment.yaml"] == "kind: Deployment\n# rewritten by Gojira\n"
+
+
 def test_a_changed_contract_on_a_live_app_is_provisioned_again(home):
     """A rerun that changes the deploy repo (bab's BAB_PORT, 2026-11-06) must
     press provision: the push's CI fails the contract check by design, and an
@@ -613,6 +668,48 @@ def test_a_template_takes_the_four_and_the_app_from_the_env_file(home):
     assert doc == {"github_org": "myorg", "org_repo": "myorg/kobo-config", "gcp_project": "my-proj",
                    "gojira_token": "tok-123", "github_app_id": "5141957", "github_app_installation_id": "77"}
     assert "installation_id:5141957:myorg" in github.calls
+
+
+def test_every_wait_tells_the_run_what_it_waits_on_and_for_how_long(home):
+    """Options.now is set on each poll of a wait with the thing and the elapsed
+    time, and cleared when the wait ends (the stranger's quiet-page finding)."""
+    import threading
+    seen: list[str] = []
+    stack = _stack(home, [{"name": "litellm", "repo": "o/litellm", "deploy_repo": "o/infra-litellm-deploy",
+                           "image": "r/litellm:v1@sha256:aaaa"}])
+    kubectl, github = FakeKubectl(), FakeGitHub()
+    kubectl.pods_script["litellm"] = [[(False, "r/litellm:v1", [False])], [(False, "r/litellm:v1", [True])]]
+    clients = Clients(gojira=FakeGojira(), kubectl=kubectl, github=github, crane=FakeCrane(), cabal=None)
+    inst = Installer(stack, clients, Options(stack_dir=home, repo_root=home, poll_seconds=0.01, now=seen.append))
+    inst.wait_ready(stack.apps[0])
+    assert seen[0].startswith("litellm: 0/1 pods ready (for ") and seen[-1] == ""
+    github.runs["o/infra-litellm-deploy"] = ("queued", "")
+    seen.clear()
+
+    def flip():
+        time.sleep(0.05)
+        github.runs["o/infra-litellm-deploy"] = ("completed", "success")
+    threading.Thread(target=flip).start()
+    assert inst.wait_run(stack.apps[0]) == "success"
+    assert any(s.startswith("litellm: the deploy run on GitHub is queued: https://github.com/o/infra-litellm-deploy/actions (for ") for s in seen)
+    assert seen[-1] == ""
+
+
+def test_a_file_source_at_app_pem_reads_the_key_the_app_card_stored(home):
+    """`file:{app_pem}` is the App's key at the path the env file holds, wherever
+    the App card put it; the stack file names no place of its own."""
+    key = home / "keys" / "app.pem"
+    key.parent.mkdir()
+    key.write_text("KEY-BYTES-7f2a\n")
+    env_file = home / "gojira.env"
+    env_file.write_text(f"GOJIRA_GITHUB_APP_ID=5141957\nGOJIRA_GITHUB_APP_PEM={key}\n")
+    stack = _stack(home, [{"name": "kobo", "repo": "o/kobo",
+                           "secrets": {"kobo-github": {"private-key.pem": "file:{app_pem}"}}}])
+    kubectl = FakeKubectl()
+    _run(home, stack, kubectl=kubectl, merge_setup_prs=True, env_file=env_file)
+    assert kubectl.secrets[("kobo", "kobo-github")]["private-key.pem"] == "KEY-BYTES-7f2a"
+    with pytest.raises(ToolError, match="no env file"):
+        _run(home, stack, merge_setup_prs=True)
 
 
 def test_a_template_naming_the_app_without_an_env_file_stops_with_the_reason(home):

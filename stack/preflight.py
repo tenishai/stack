@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from stack import envfile
 from stack.clients import (
     AppRow,
     GhCLI,
@@ -45,6 +46,17 @@ def check_files(stack: Stack, target: Target) -> list[Check]:
         for obj in (*app.configmaps.values(), *app.secrets.values()):
             for src in obj.values():
                 if src.kind in ("file", "template"):
+                    if "{app_pem}" in src.arg:
+                        # the App's key, wherever the App card stored it (GOJIRA_GITHUB_APP_PEM)
+                        pem = _app_pem_in(target.env_file)
+                        if not pem:
+                            out.append(Check(f"{app.name}: {src.kind}:{src.arg}", "warn",
+                                             "the App's key: the App card stores its path (GOJIRA_GITHUB_APP_PEM in the "
+                                             "env file); not set yet"))
+                            continue
+                        p = Path(src.arg.replace("{app_pem}", pem)).expanduser()
+                        named.append((f"{src.kind}:{src.arg}", p if p.is_absolute() else base / p))
+                        continue
                     named.append((f"{src.kind}:{src.arg}", src.path if src.path.is_absolute() else base / src.path))
         named += [(f, base / f) for f in app.base_files]
         for label, path in named:
@@ -76,14 +88,69 @@ def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None]
         out.append(Check(tool, "ok", path or "") if path
                    else Check(tool, "fail", f"{tool} is not on PATH"
                               + (" (brew install crane); upgrades copy images with it" if tool == "crane" else "")))
-    if any(a.bootstrap == "cabal" for a in stack.apps):
-        if not target.cbl:
-            out.append(Check("cbl", "fail", "this stack bootstraps cabal: the profile needs the path to a cbl "
-                                            "(cabal's own venv, .venv/bin/cbl)"))
-        elif not Path(target.cbl).exists():
-            out.append(Check("cbl", "fail", f"no such file: {target.cbl}"))
+    return out
+
+
+def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
+    """(app, org repo) for every app whose config template names an `org_repo`:
+    the repo the app reads its org-wide config from at boot and makes on its
+    first run when it is not there (kobo's <org>/kobo-config)."""
+    import yaml
+
+    from stack.site import fill
+    out = []
+    base = target.stack_file.parent
+    for app in stack.apps:
+        for obj in (*app.configmaps.values(), *app.secrets.values()):
+            for src in obj.values():
+                if src.kind != "template":
+                    continue
+                path = src.path if src.path.is_absolute() else base / src.path
+                if not path.exists():
+                    continue
+                try:
+                    doc = yaml.safe_load(fill(path.read_text(), target.values)) or {}
+                except (ValueError, yaml.YAMLError):
+                    continue        # the four are not set yet, or not YAML: nothing to name
+                repo = doc.get("org_repo") if isinstance(doc, dict) else None
+                if isinstance(repo, str) and "/" in repo:
+                    out.append((app.name, repo))
+    return out
+
+
+def check_org_repos(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
+    """The org config repo an app reads at boot (kobo: <org>/kobo-config). Absent,
+    the app makes it on its first run. Present, the app reads it and never makes a
+    fresh one: the row says what it names so another install's is told apart (the
+    stranger run, 2026-11-30: an archived repo of that name from another cluster,
+    renamed, still answered the old name through GitHub's forward; the room read
+    it at boot and wrote its values into the new repo it then made)."""
+    out = []
+    for app, repo in _org_repos(stack, target):
+        what = f"{app}: org config {repo}"
+        answers = github.repo_resolves(repo)
+        if not answers:
+            out.append(Check(what, "ok", f"not there yet; {app}'s first run makes it"))
+            continue
+        if answers != repo:
+            out.append(Check(what, "fail", f"the name forwards to {answers} (renamed): {app} clones the old name and reads "
+                                           f"that file at boot. Delete {answers}, or make {repo} first"))
+            continue
+        try:
+            import yaml
+            doc = yaml.safe_load(github.read_file(repo, "org.yaml")) or {}
+            names = {k: str(doc.get(k, "")) for k in ("gcp_project", "gojira_cluster")}
+        except (ToolError, yaml.YAMLError):
+            names = {}
+        mine = {"gcp_project": target.values.get("project", ""), "gojira_cluster": target.values.get("cluster", "")}
+        if names and all(names[k] == mine[k] for k in names if mine[k]):
+            out.append(Check(what, "ok", f"exists and names this install ({names['gcp_project']}, {names['gojira_cluster']}); "
+                                         f"{app} reads it at boot"))
         else:
-            out.append(Check("cbl", "ok", target.cbl))
+            said = ", ".join(f"{k}={v or '?'}" for k, v in names.items()) or "its org.yaml could not be read"
+            out.append(Check(what, "warn", f"exists already and {app} reads it at boot instead of making a fresh one; "
+                                           f"it says {said}. Another install's? Edit it, or delete it so {app} makes "
+                                           "one (a rename keeps forwarding the old name)"))
     return out
 
 
@@ -196,10 +263,36 @@ class _NoGojira(GojiraClient):
         pass
 
 
+def _terraform_cluster(env_file: Path | None) -> dict[str, str] | None:
+    """What the env file says terraform makes (PROJECT/REGION/CLUSTER) when it
+    says GOJIRA_TERRAFORM=1 and names a CLUSTER; else None. The page's
+    no-cluster-yet reading, for the Check row."""
+    if env_file is None or not env_file.exists():
+        return None
+    try:
+        text = env_file.read_text()
+    except (OSError, ValueError):
+        return None
+    vals = {k: envfile.plain(envfile.get(text, k)) for k in ("PROJECT", "REGION", "CLUSTER", "GOJIRA_TERRAFORM")}
+    return vals if vals["GOJIRA_TERRAFORM"] == "1" and vals["CLUSTER"] else None
+
+
+def _app_pem_in(env_file: Path | None) -> str:
+    """The App's key path the env file holds (GOJIRA_GITHUB_APP_PEM), "" when none."""
+    if env_file is None or not env_file.exists():
+        return ""
+    try:
+        return envfile.plain(envfile.get(env_file.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+    except (OSError, ValueError):
+        return ""
+
+
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = check_tools(stack, target, which) + check_files(stack, target)
     try:
-        out += check_github(stack, GhCLI(target.env))
+        gh = GhCLI(target.env)
+        out += check_github(stack, gh)
+        out += check_org_repos(stack, target, gh)
     except ToolError as exc:
         out.append(Check("gh login", "fail", str(exc)))
     # The cluster row: a missing namespace is a different case from an unreadable
@@ -213,6 +306,12 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
         listed = kubectl.namespaces()
     except ToolError:
         listed = None
+    if listed is None and (made := _terraform_cluster(target.env_file)) is not None:
+        # no cluster yet: Install Gojira makes it; the rows say so in plain words
+        out.append(Check("Gojira", "warn", f"no cluster yet: Install Gojira makes {made['CLUSTER']} in "
+                                           f"{made['PROJECT'] or '<project>'} ({made['REGION'] or '<region>'})"))
+        out += [Check(f"{app.name}: Gojira", "warn", "not installed yet — Install Gojira first") for app in stack.apps]
+        return out
     if listed is not None and stack.gojira.namespace not in listed:
         out.append(Check("Gojira", "warn", "no Gojira on this cluster yet"))
         # empty cluster: what is missing is Gojira itself, so the app rows say so

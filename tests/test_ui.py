@@ -12,9 +12,14 @@ from stack.preflight import Check
 from stack.runs import Runner
 from stack.steps import Report
 from stack.ui import make_app
+from tests.fakes import FakeGcloud, FakeGitHub
 
 ROOT = Path(__file__).parent.parent
 DOGFOOD = ROOT / "examples" / "dogfood.yaml"
+# A kubeconfig path that exists on no machine: kubectl fails at once. The tests
+# must never read the operator's own kubeconfigs (a dead cluster in one of them
+# hung two of these tests for a minute each).
+KUBE = "~/.kube-dogfood-test/config"
 
 
 def _wait(run, seconds=10):
@@ -41,15 +46,15 @@ def site(tmp_path):
                 Check("gh: acme", "fail", "your gh token has no SSO grant for acme")]
 
     runner = Runner()
-    app = make_app(tmp_path / "profiles.yaml", runner, perform=perform, preflight=preflight)
+    app = make_app(tmp_path / "profiles.yaml", runner, perform=perform, preflight=preflight, github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud())
     client = TestClient(app)
     client.calls, client.runner, client.profiles_path = calls, runner, tmp_path / "profiles.yaml"
     return client
 
 
 def _add(site, **fields):
-    form = {"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": "~/.kube-dogfood/config",
-            "cloud_account": "me@example.com", "cbl": "~/cabal/.venv/bin/cbl", **fields}
+    form = {"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": KUBE,
+            "cloud_account": "me@example.com", **fields}
     return site.post("/profiles", data=form, follow_redirects=False)
 
 
@@ -64,13 +69,42 @@ def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
     assert page.index("Run check") < page.index("Releases") < page.index("Install all 4</button>")   # the page's order
     assert 'class="env-dev"' in page and 'rail-idle' in page and "not checked" in page
     saved = site.profiles_path.read_text()
-    assert "kubeconfig: ~/.kube-dogfood/config" in saved and "me@example.com" in saved
+    assert f"kubeconfig: {KUBE}" in saved and "me@example.com" in saved
     assert 'class="env">dev</span>' in site.get("/").text   # the list wears each install's environment
     # a bad name is refused on the page, not with a traceback
     assert site.post("/profiles", data={"name": "my prod", "stack_file": "x.yaml"}).status_code == 422
     # a stack file that does not parse is one sentence on the profile page
     _add(site, name="broken", stack_file=str(site.profiles_path.parent / "nope.yaml"))
     assert "nope.yaml" in site.get("/p/broken").text
+
+
+def test_the_run_page_says_what_the_run_is_waiting_on_while_it_waits(tmp_path):
+    """The stranger watched ten lines for minutes: "nothing changes, I don't know
+    if it's doing anything or stuck". A run tells the page what it waits on
+    (perform's `now`); the lines block shows it while it runs, never after."""
+    gate = threading.Event()
+
+    def perform(target, action, apps, *, say=print, now=lambda t: None, **_):
+        say("== litellm")
+        now("litellm: the deploy run on GitHub is queued: https://github.com/o/r/actions (for 3 min 2 s)")
+        gate.wait(5)
+        now("")
+        return Report(done=["litellm: deployed"])
+
+    runner = Runner()
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [],
+                               github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
+    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": KUBE})
+    site.post("/p/dogfood/install", data={"apps": ["litellm"]}, follow_redirects=False)
+    deadline = time.monotonic() + 5
+    while runner.runs[1].now == "" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    page = site.get("/runs/1/lines").text
+    assert "the deploy run on GitHub is queued" in page and "for 3 min 2 s" in page and 'class="line now"' in page
+    gate.set()
+    _wait(runner.runs[1])
+    page = site.get("/runs/1/lines").text
+    assert 'class="line now"' not in page and "deploy run on GitHub" not in page
 
 
 def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
@@ -82,9 +116,9 @@ def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
     target, action, apps, merge, yes, pins = site.calls[0]
     assert action == "install" and apps == ["litellm", "boom"] and yes is False
     assert merge is True and pins is True            # the press is the review
-    assert target.stack_file == DOGFOOD and target.cbl.endswith("cabal/.venv/bin/cbl")
+    assert target.stack_file == DOGFOOD
     assert target.env["CLOUDSDK_CORE_ACCOUNT"] == "me@example.com"
-    assert target.env["KUBECONFIG"].endswith(".kube-dogfood/config") and "~" not in target.env["KUBECONFIG"]
+    assert target.env["KUBECONFIG"].endswith(".kube-dogfood-test/config") and "~" not in target.env["KUBECONFIG"]
     page = site.get("/runs/1").text
     assert "b-failed" in page and "rail-fail" in page
     assert '<div class="line head"><span class="text">litellm</span>' in page
@@ -125,7 +159,7 @@ def test_one_run_at_a_time(tmp_path):
         return Report()
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     assert site.post("/p/dogfood/install", data={}, follow_redirects=False).status_code == 303
     second = site.post("/p/dogfood/install", data={"apps": ["kobo"]}, follow_redirects=False)
@@ -145,7 +179,7 @@ def test_a_crash_in_the_engine_is_a_line_not_a_hung_page(tmp_path):
         raise KeyError("image")
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     site.post("/p/dogfood/install", data={}, follow_redirects=False)
     _wait(runner.runs[1])
@@ -183,7 +217,7 @@ def test_pick_a_release_pins_it_in_the_stack_file_and_runs_that_app(tmp_path):
                                "o/litellm-deploy": {"gojira.yaml": "image: x\n"}})
     runner = Runner()
     site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [],
-                               crane=lambda env: crane, github=lambda env: github))
+                               crane=lambda env: crane, github=lambda env: github, gcloud=lambda **kw: FakeGcloud()))
     site.post("/profiles", data={"name": "t", "stack_file": str(stack_file)})
     page = site.get("/p/t").text
     assert 'hx-get="/p/t/tags/kobo"' in page and 'hx-get="/p/t/tags/litellm"' in page
@@ -239,8 +273,9 @@ def test_a_missing_file_is_a_pause_card_and_done_resumes(tmp_path):
         return Report(done=["kobo: secret"])
 
     runner = Runner()
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
-    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD)})
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
+    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD),
+                                 "kubeconfig": KUBE})
     site.post("/p/dogfood/install", data={"apps": ["kobo"]}, follow_redirects=False)
     run = runner.runs[1]
     for _ in range(200):
@@ -278,7 +313,7 @@ def test_runs_outlive_the_process_and_an_unfinished_one_says_so(tmp_path):
         return Report(done=["litellm: connected"])
 
     runner = Runner(store)
-    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: []))
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     _add(site)
     site.post("/p/dogfood/install", data={"apps": ["litellm"]}, follow_redirects=False)
     _wait(runner.runs[1])
@@ -294,7 +329,7 @@ def test_runs_outlive_the_process_and_an_unfinished_one_says_so(tmp_path):
                                    + '{"level": "info", "text": "half a ')          # died mid-write
 
     again = Runner(store)                                      # `stack ui` restarted
-    site2 = TestClient(make_app(tmp_path / "p.yaml", again, perform=perform, preflight=lambda s, t: []))
+    site2 = TestClient(make_app(tmp_path / "p.yaml", again, perform=perform, preflight=lambda s, t: [], github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
     assert sorted(again.runs) == [1, 2, 3]
     assert again.runs[1].status == "done" and again.runs[2].status == "failed"
     assert [ln.text for ln in again.runs[1].lines][:2] == ["litellm", "litellm: connected (app 1)"]

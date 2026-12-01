@@ -27,5 +27,9 @@
   {% else %}
   <p class="muted" style="margin:0">opening the hands on the install…</p>
   {% endfor %}
+  {# What the run waits on right now, with how long: a quiet run is not a stuck one. #}
+  {% if run.finished is none and run.now %}
+  <div class="line now"><span class="badge b-running">now</span><span class="text muted">{{ run.now }}</span></div>
+  {% endif %}
   </div>
 </section>

@@ -31,6 +31,10 @@ api_base_url: http://kobo.kobo.svc.cluster.local
 # liminal_admin_url and gateway_config_repo stay empty here: grants are then yours
 # to write on the gateway (kobo's docs/adding-a-vendor.md).
 liminal_url: http://liminal.liminal.svc.cluster.local
+# The switchboard (cabal in stack.yaml): shared threads between agents go through it.
+# {name} is each agent's own name, filled by kobo, not by the install.
+cabal_url: http://cabal.cabal.svc.cluster.local
+agent_endpoint_template: "http://{name}.{name}.svc.cluster.local"
 workdir: /data/work
 db_url: sqlite:////data/kobo.db
 ui_dist: /srv/ui

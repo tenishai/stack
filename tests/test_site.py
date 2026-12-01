@@ -46,10 +46,15 @@ def test_the_stranger_file_loads_only_with_the_four_and_then_holds_no_token():
         assert app.deploy_repo == f"myorg/infra-{app.name}-deploy"
     assert s.apps[0].contract["env"]["VERTEX_PROJECT"] == "my-proj"
     assert "acme" not in path.read_text(), "the example carries tokens, not a sample org to edit"
+    assert "file:{app_pem}" in path.read_text(), "the App's key is wherever the App card stored it"
+    # kobo's operator token is the login's; the stranger's cabal identity makes that login last
+    assert "operator_token_ttl_seconds = 7776000" in (ROOT / "examples" / "stack" / "cabal-identity.toml").read_text()
     # the kobo template carries the same four plus the App's two, nothing to edit by hand
     tmpl = (ROOT / "examples" / "stack" / "kobo-config.template.yaml").read_text()
     for token in ("{org}", "{project}", "{app_id}", "{installation_id}", "{gojira_token}"):
         assert token in tmpl, token
+    # the switchboard (cabal) is wired, or shared threads say "not configured"; {name} is kobo's own token
+    assert "cabal_url: http://cabal.cabal.svc.cluster.local" in tmpl and "agent_endpoint_template" in tmpl
     assert "acme" not in tmpl and "<app id>" not in tmpl
     doc = yaml.safe_load(fill(tmpl, {**FOUR, "app_id": "7", "installation_id": "9", "gojira_token": "t"}))
     assert doc["org_repo"] == "myorg/kobo-config" and doc["gcp_project"] == "my-proj"
@@ -116,7 +121,9 @@ def test_write_env_starts_from_the_example_and_keeps_what_the_card_wrote(tmp_pat
     assert text.startswith("# header\nPROJECT=my-proj\n") and "# the cluster\nCLUSTER=gojira-sandbox\n" in text
     assert "GOJIRA_TERRAFORM=1\n" in text and "GOJIRA_GRANTABLE_ROLES=roles/aiplatform.user\n" in text
     assert "GOJIRA_CI_RUNNER=\n" in text          # an unrelated knob keeps the example's value
-    assert "GOJIRA_GITHUB_APP_ID=1234567" in text  # the example's sample id until the card writes the real one
+    # the example's sample id and pem path are placeholders, not an App: a fresh
+    # file starts with both blank so the card asks (the stranger saw 1234567 as if set)
+    assert "GOJIRA_GITHUB_APP_ID=\nGOJIRA_GITHUB_APP_PEM=\n" in text
     # the card writes the App; a rewrite of the derived knobs keeps it
     from stack.envfile import save_env_file
     save_env_file(p, {"GOJIRA_GITHUB_APP_ID": "5141957", "GOJIRA_GITHUB_APP_PEM": "/keys/app.pem"})

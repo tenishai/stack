@@ -80,6 +80,7 @@ def test_the_stranger_example_is_the_whole_stack_from_released_images():
     four = {"org": "myorg", "project": "my-proj", "region": "us-central1", "cluster": "gojira-sandbox"}
     s = Stack.load(ROOT / "examples" / "stack.yaml", four)
     assert [a.name for a in s.apps] == ["litellm", "cabal", "liminal", "kobo"]
+    assert s.gojira.version.startswith("v1."), "the stranger file names the Gojira release the page installs"
     for app in s.apps:
         # a release, pinned: a tag moves, a digest does not
         assert app.image.startswith("ghcr.io/tenishai/"), app.name

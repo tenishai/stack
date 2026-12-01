@@ -13,6 +13,7 @@ from stack.preflight import Check
 from stack.profiles import Profiles
 from stack.runs import Runner
 from stack.ui import make_app
+from tests.fakes import FakeGitHub
 
 SECRET = "SECRETVALUE123"
 NS = "gojira"   # the Gojira namespace the fake cluster does or does not have
@@ -135,7 +136,7 @@ def _site(tmp_path, *, install: Path, kubectl, ns_exists: bool = True, noapp: bo
     app = make_app(profiles_path, runner,
                    perform=lambda *a, **k: (_ for _ in ()).throw(AssertionError("not the stack engine")),
                    preflight=check_pf,
-                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj())
+                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub())
     client = TestClient(app)
     client.runner, client.env, client.profiles_path = runner, env, profiles_path
     client.post("/profiles", data={"name": "prod", "stack_file": str(stack),
@@ -226,6 +227,22 @@ def test_install_gojira_runs_install_sh_as_a_subprocess(tmp_path):
     assert site.env.name in page and "PROJECT=vidios-qa" in page
 
 
+def test_install_gojira_expands_a_tilde_pem_path_before_running(tmp_path, monkeypatch):
+    """A file an older card wrote holds GOJIRA_GITHUB_APP_PEM=~/…; install.sh cannot
+    find that. The press writes the full path into the file first and says so."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(ns_exists=False))
+    lines = [ln for ln in site.env.read_text().splitlines() if not ln.startswith("GOJIRA_GITHUB_APP_PEM=")]
+    site.env.write_text("\n".join(lines) + "\nGOJIRA_GITHUB_APP_PEM=~/keys/app.pem\n")
+    r = site.post("/p/prod/install-gojira", follow_redirects=False)
+    assert r.status_code == 303
+    run = site.runner.runs[max(site.runner.runs)]
+    _wait(run)
+    assert f"GOJIRA_GITHUB_APP_PEM={tmp_path}/keys/app.pem" in site.env.read_text()
+    assert any("written as its full path" in ln.text for ln in run.lines)
+    assert not any("~/keys" in ln.text and "running" in ln.text for ln in run.lines)
+
+
 def test_env_values_never_appear_in_the_run_lines(tmp_path):
     site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(ns_exists=False))
     # the env file carries a secret value
@@ -256,7 +273,7 @@ def test_profile_form_has_a_gojira_repo_field(tmp_path):
     site = TestClient(make_app(tmp_path / "p.yaml", Runner(),
                                perform=lambda *a, **k: (_ for _ in ()).throw(AssertionError()),
                                preflight=lambda s, t: [], kubectl=lambda *, env: _k8s(),
-                               gcloud=lambda *, env: _NoProj()))
+                               gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub()))
     site.profiles_path = tmp_path / "p.yaml"
     site.post("/profiles", data={"name": "prod", "stack_file": str(stack)})
     page = site.get("/p/prod").text

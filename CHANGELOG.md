@@ -16,7 +16,42 @@ releases yet; everything is under Unreleased.
   Gojira clone beside it, the kubeconfig and env file paths (from the name) and the one
   gcloud account are prefilled; every box has one line saying what it is and whether it must
   exist; `--repos` is folded under "Building the apps from source"; the four things leave the
-  add form (the profile page's card asks them) and stay on the settings form.
+  add form (the profile page's card asks them) and stay on the settings form. The stack file
+  and the env file are not asked at all (the stranger: why look at a list I cannot edit, and
+  does it matter where the env file goes? It does not): a new profile reads the shipped
+  `examples/stack.yaml` and writes `~/.config/stack/<name>/gojira.env`; nor is the kubeconfig:
+  the machine's own for a cluster it already knows, `~/.kube-<name>/config` for one the
+  install makes. Profile settings still name other files. The add form is Name, Cluster,
+  Google account, and a reload no longer restores a removed box's text into the one now in
+  its place (the kubeconfig path appeared in the Google account box after a pull). The
+  repo-clones box (`--repos`, for developers building the apps from source) is on the
+  settings form only. The Google account is a pick of the accounts gcloud is logged in as,
+  the one it uses now picked (a box to type into on a machine without gcloud).
+- **The four-things card speaks to a stranger.** The profile page met him with a red box
+  ("needs values for {org}… or pass --set") above the card about to ask for exactly those,
+  a paragraph about tokens, env files and contracts, a button that wrote "the env file", and a
+  table of GOJIRA_* keys "not written yet". Now: no red box while the card asks; one sentence;
+  the GitHub organization and the GCP project are picks (the orgs gh belongs to, the projects
+  the Google account sees; a box to type into when the tool offers none; a saved value no
+  longer listed is still offered); each box has one line saying what it is; the button says
+  Save; what was written for Gojira is a folded receipt once something is. The strip names the
+  apps, not the stack file's path.
+- **The run page says what it is waiting on.** Between lines a run can be quiet for minutes
+  (a deploy run on GitHub, a PR, pods, a bootstrap code) and the stranger could not tell a
+  quiet run from a stuck one. Every wait now reports what it waits on, with the link and
+  for how long, on a "now" line under the lines; it goes when the wait ends.
+- **The GitHub App card speaks to a stranger.** Not red; the App is made in the organization
+  the four things named, not the apps' upstream org; the key is kept "somewhere on this
+  machine", not "next to your Gojira checkout"; the walkthrough is a link to the doc at the
+  release the stack file names; the example's placeholder id and pem path are never shown as
+  an App (a file seeded from `gojira.env.example` starts with both blank). The apps table's
+  column is "Version", not "Running": it is what the stack file names.
+- **Check names the org config repo kobo reads at boot.** kobo reads `<org>/kobo-config` when it
+  starts and only makes one when the name answers nothing; the stranger run met a renamed,
+  archived repo still answering the old name through GitHub's forward, and the room read
+  another cluster's file. Check now has a row for every app whose config template names an
+  `org_repo`: absent (the app's first run makes it), this install's, another install's with the
+  project and cluster it names, or a rename forward, which is a stop.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
@@ -75,6 +110,13 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The Gojira checkout is fetched, not asked for.** The stack file names the release
+  (`gojira.version`, a tag of tenishai/gojira); adding a profile fetches it once into
+  `~/.cache/stack/gojira/<version>`, and Install Gojira, the App card and the env form read
+  from there. The "Gojira checkout" box leaves the add form (a developer's own checkout is
+  still `gojira_repo` in the settings form, and the repos dir's clone still wins); the
+  quickstart loses its `git clone … ../gojira` line. A render never clones; a press that
+  needs a fetch that failed says so.
 - **The README reads first.** It opened with "onto a running Gojira" and `make install`
   in gojira as step one, the order before the page existed. It now opens with the
   quickstart as the guide has it (clone, sync, Gojira beside it, `stack ui`), the profile
@@ -101,7 +143,63 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **Install Gojira was gated on a checkout the stranger no longer has.** Since the release is
+  fetched at `gojira.version`, a new profile has no `gojira_repo`; the page still required one
+  for the button and said "Set the profile's Gojira checkout". The env file is the only gate.
+- **A kubeconfig with nothing to read passed as an empty cluster.** The page probed one
+  namespace and took kubectl's "no" (really "connection refused": the stranger's
+  `~/.kube-<name>/config` is not there until terraform writes it) for a readable cluster
+  with no Gojira, and offered to install onto a cluster that did not exist. The page lists
+  the namespaces first; a cluster that cannot be listed is "no cluster yet" when the env
+  file says terraform makes it. Check says the same in plain words ("no cluster yet:
+  Install Gojira makes <cluster> in <project> (<region>)") instead of failing with a
+  KUBECONFIG riddle.
+- **The stranger's kobo had no switchboard.** The kobo config template named the tool gateway but
+  not cabal (`cabal_url`, `agent_endpoint_template`), so a shared thread between two agents would
+  have said "the switchboard is not configured". Both are in the template now.
+- **A restart was cut off at sixty seconds.** `restart` asked kubectl to wait five minutes for
+  the rollout and the wrapper around kubectl allowed sixty; cabal's pod was Pending for a node
+  on Autopilot and the run stopped with "did not answer in 60s". The wait now gets the time
+  it asks for.
+- **Every press rewrote one deploy-repo file and provisioned again.** Each upstream's
+  `k8s/base/deployment.yaml` carries an arm64 node selector from the dogfood; Gojira's setup
+  PR strips it (placement is Gojira's), and the installer copied the upstream's file back on
+  the next press, so every rerun re-provisioned every app. A base file the deploy repo already
+  has is Gojira's now and is left alone; `gojira.yaml` stays the installer's; a base file the
+  repo lacks is added.
+- **kobo's cabal token stopped the install on cabal 0.5.2.** `cabal-token:service:kobo:operator`
+  asked cabal to mint a long-lived operator token, which cabal 0.5.2 refuses (its #403: "use
+  bootstrap or POST /auth/renew"); the old `cbl` path had hidden it. Scope `operator` is now
+  the operator token the run logged in with at bootstrap; the stranger's cabal identity sets
+  `operator_token_ttl_seconds` to 90 days, since kobo holds that token and does not renew it.
+  A configmap whose file changed (cabal's identity here) is updated and its app restarted to
+  read it, where "exists" used to leave the old one in place.
+- **The App card stored the key's path as typed.** `~/tenish-room.pem` passed Done (Python
+  expands `~`) and stopped install.sh with "pem not found at ~/tenish-room.pem" (a shell
+  string). The card stores the full path, and Install Gojira rewrites a `~` path it finds
+  in the file before running, saying so on a run line.
+- **The stack file named a place for the App's key.** `file:~/.config/stack/github-app.pem`
+  while the App card had stored the key's real path; Install would have paused asking for a
+  copy. A `file:` path may say `{app_pem}`: the key wherever the App card put it
+  (`GOJIRA_GITHUB_APP_PEM` in the env file), read when the run and the Check need it. The
+  shipped stack file says so.
+
+- **"rolled" meant the old pod.** A roll's done check read the deployment's image (already the
+  new digest once CI applied it) and counted every ready pod in the namespace; under Recreate
+  the old pod reports ready while it terminates, so kobo's upgrade on prod (2026-11-30) said
+  "rolled, 1/1 pods" while the new pod was Pending and the deploy run still in flight. Done is
+  now the deployment's own live pods, each ready on the new image; a pod being deleted is not
+  counted anywhere, including the install's "N/N pods ready".
 - **The current kube context was offered as `*`.** `list_contexts` read the first column of
   kubectl's table, where the current context is marked with a star; it reads `-o name` now.
   Both picks (the env form's CLUSTER and the new add-profile form) carried it.
+
+### Removed
+
+- **`cbl`.** The installer made two calls through cabal's command-line client: trade the
+  bootstrap code for an operator token, and mint the service tokens liminal and kobo hold.
+  Both are HTTP calls to cabal through the port-forward the installer already opens, so it
+  makes them itself (`HttpCabal`). The `--cbl` flag, `$STACK_CBL`, the profile's cbl box and
+  the preflight row are gone; a stranger no longer builds a cabal venv for a binary called
+  twice. The token lives in the run and is written nowhere.
 

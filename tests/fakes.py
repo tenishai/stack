@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from stack.clients import AppRow, ToolError
+from stack.clients import AppRow, ToolError, pods_summary
 
 
 class FakeGojira:
@@ -74,6 +74,8 @@ class FakeKubectl:
         self.image_polls: dict[str, int] = {}       # ns -> how many polls have read it
         self.image_script: dict[str, list[str]] = {}   # ns -> the deployed image, per poll
         self.image_hooks: dict[str, list] = {}        # ns -> fns called after each image read
+        self.pods_script: dict[str, list[list[tuple[bool, str, list[bool]]]]] = {}   # ns -> pods per poll
+        self.pods_polls: dict[str, int] = {}
         self.log_code = log_code
         self.code_after_restart = "FRESH1"
         self.calls: list[str] = []
@@ -117,7 +119,15 @@ class FakeKubectl:
         self.applied.append(path)
         return "clusterrole.rbac.authorization.k8s.io/x created"
 
-    def pods_ready(self, ns):
+    def pods_ready(self, ns, image=""):
+        """`pods_script[ns]`: per poll, the namespace's pods as (deleting, image,
+        [ready flags]) rows, counted by the real `pods_summary` so a test sees
+        what the installer would; else the flat `ready` tuple."""
+        if ns in self.pods_script:
+            i = self.pods_polls.get(ns, 0)
+            self.pods_polls[ns] = i + 1
+            seq = self.pods_script[ns]
+            return pods_summary(seq[min(i, len(seq) - 1)], image)
         return self.ready.get(ns, (1, 1))
 
     def deployed_image(self, ns, deploy):
@@ -160,6 +170,8 @@ class FakeGitHub:
         self.open_pr_state = "merged"
         self.pr_files: dict[str, dict[str, str]] = {}
         self.user = "tester"                  # "" = not logged in
+        self.user_orgs: list[str] = []        # what orgs() offers the four-things pick
+        self.forwards: dict[str, str] = {}    # old name -> renamed repo GitHub forwards it to
         self.org_denied: dict[str, str] = {}  # org -> why gh cannot see it
         self.refuse_merges = 0                # merge_pr: rule refusals before one succeeds
         self.merge_error: ToolError | None = None
@@ -173,8 +185,14 @@ class FakeGitHub:
     def org_access(self, org):
         return self.org_denied.get(org, "")
 
+    def orgs(self):
+        return list(self.user_orgs)
+
     def repo_exists(self, repo):
         return repo in self.repos
+
+    def repo_resolves(self, repo):
+        return repo if repo in self.repos else self.forwards.get(repo, "")
 
     def create_repo(self, repo):
         self.calls.append(f"create:{repo}")
@@ -308,12 +326,19 @@ class FakeCabal:
         if len(code) != 6:
             raise ToolError("bad code")
         if code in self.expired:
-            raise ToolError("cbl login failed: code expired")
+            raise ToolError("cabal login failed: code expired")
         self.logged_in = code
 
     def mint(self, sub, scope, ttl_days):
+        if scope == "operator":
+            raise ToolError("cabal mint failed: mint-service doesn't mint operator tokens; use bootstrap or POST /auth/renew")
         self.minted.append((sub, scope, ttl_days))
         return f"h.{sub.replace(':', '-')}-{scope}.s"
+
+    def operator_token(self):
+        if not self.logged_in:
+            raise ToolError("cabal: not logged in (the bootstrap code was never traded)")
+        return f"h.operator-{self.logged_in}.s"
 
 
 class FakeGcloud:

@@ -198,7 +198,7 @@ class KubectlClient(Protocol):
     def configmap_value(self, ns: str, name: str, key: str) -> str: ...
     def apply_configmap(self, ns: str, name: str, data: dict[str, str]) -> None: ...
     def apply_file(self, path: str) -> str: ...
-    def pods_ready(self, ns: str) -> tuple[int, int]: ...
+    def pods_ready(self, ns: str, image: str = "") -> tuple[int, int]: ...
     def logs_grep(self, ns: str, deploy: str, pattern: str, since: str = "10m") -> str | None: ...
     def deployed_image(self, ns: str, deploy: str) -> str: ...
     def restart(self, ns: str, deploy: str) -> None: ...
@@ -210,6 +210,28 @@ class GcloudClient(Protocol):
     def projects(self) -> list[dict[str, str]]: ...
     def account(self) -> str: ...
     def accounts(self) -> list[str]: ...
+
+
+def pods_summary(rows: list[tuple[bool, str, list[bool]]], image: str = "") -> tuple[int, int]:
+    """(ready, total) over pods as (deleting, pod image, container ready flags).
+    A pod being deleted is not counted at all: it is on its way out, and its
+    containers report ready until they stop. With `image` given (the deployment's
+    `repo:tag@digest`), only pods of that repo count, and one is ready only when
+    it runs that exact image: a roll's receipt is the NEW pods, not the old one
+    still terminating under a template that already names the new digest
+    (kobo on prod, 2026-11-30: "rolled, 1/1 pods" while the new pod was Pending).
+    Without `image`, the whole namespace, as the install's "N/N pods ready"."""
+    repo = image.split("@", 1)[0].rsplit(":", 1)[0] if image else ""
+    total = ready = 0
+    for deleting, pod_image, readys in rows:
+        if deleting:
+            continue
+        if image and not pod_image.startswith(repo):
+            continue
+        total += 1
+        if readys and all(readys) and (not image or pod_image == image):
+            ready += 1
+    return ready, total
 
 
 class KubectlCLI:
@@ -224,8 +246,8 @@ class KubectlCLI:
         # 2026-10-14). Not on port-forward, which is meant to live.
         self._base = ["kubectl", *self._ctx, "--request-timeout=20s"]
 
-    def _k(self, *args: str, stdin: str | None = None, check: bool = True) -> str:
-        return _run([*self._base, *args], stdin=stdin, check=check, timeout=60, env=self._env)
+    def _k(self, *args: str, stdin: str | None = None, check: bool = True, timeout: int = 60) -> str:
+        return _run([*self._base, *args], stdin=stdin, check=check, timeout=timeout, env=self._env)
 
     def _exists(self, ns: str, kind: str, name: str) -> bool:
         return subprocess.run([*self._base, "-n", ns, "get", kind, name], capture_output=True, timeout=60,
@@ -293,12 +315,18 @@ class KubectlCLI:
     def apply_file(self, path) -> str:
         return self._k("apply", "-f", path).strip()
 
-    def pods_ready(self, ns) -> tuple[int, int]:
+    def pods_ready(self, ns, image: str = "") -> tuple[int, int]:
         out = self._k("-n", ns, "get", "pods", "-o",
-                      "jsonpath={range .items[*]}{.status.containerStatuses[*].ready}{\"\\n\"}{end}",
+                      "jsonpath={range .items[*]}{.metadata.deletionTimestamp}|{.spec.containers[0].image}|"
+                      "{.status.containerStatuses[*].ready}{\"\\n\"}{end}",
                       check=False)
-        lines = [ln for ln in out.splitlines() if ln.strip()]
-        return sum(1 for ln in lines if "false" not in ln), len(lines)
+        rows = []
+        for ln in out.splitlines():
+            if not ln.strip():
+                continue
+            deleting, pod_image, readys = (ln.split("|", 2) + ["", ""])[:3]
+            rows.append((bool(deleting.strip()), pod_image.strip(), [r == "true" for r in readys.split()]))
+        return pods_summary(rows, image)
 
     def logs_grep(self, ns, deploy, pattern, since: str = "10m") -> str | None:
         out = self._k("-n", ns, "logs", f"deploy/{deploy}", f"--since={since}", check=False)
@@ -310,8 +338,12 @@ class KubectlCLI:
                        "jsonpath={.spec.template.spec.containers[0].image}", check=False).strip()
 
     def restart(self, ns, deploy) -> None:
+        """Restart the deployment and wait for it to come back. The wait is given
+        five minutes by kubectl and a little more by us: a Recreate pod on
+        Autopilot can sit Pending for a node (the stranger run: cabal's restart
+        was cut off at the wrapper's sixty seconds while its pod was Pending)."""
         self._k("-n", ns, "rollout", "restart", f"deploy/{deploy}")
-        self._k("-n", ns, "rollout", "status", f"deploy/{deploy}", "--timeout=300s")
+        self._k("-n", ns, "rollout", "status", f"deploy/{deploy}", "--timeout=300s", timeout=330)
 
     def exec(self, ns, deploy, args) -> str:
         """Run `args` in the deployment's pod and return what it printed (both
@@ -387,6 +419,11 @@ class GitHubClient(Protocol):
     def last_run(self, repo: str, workflow: str) -> tuple[str, str]: ...
     def login(self) -> str: ...
     def org_access(self, org: str) -> str: ...
+    def orgs(self) -> list[str]: ...     # the organizations gh's account belongs to; [] when not logged in
+    # The full name GitHub answers for `repo` after any rename forward: the same
+    # name when it exists as such, the renamed repo's name when the old name
+    # forwards to it, "" when nothing answers. A clone follows the forward.
+    def repo_resolves(self, repo: str) -> str: ...
     # Slice 4 (the GitHub App pause card, criterion 3): the card's Done button runs
     # three checks. (a) the pem parses as a private key and (b) a JWT signed with it
     # answers GET /app with that id; both in one call so the card names a failure.
@@ -413,6 +450,12 @@ class GhCLI:
         if not out:
             raise ToolError("gh is not logged in (gh auth login)")
         return out
+
+    def orgs(self) -> list[str]:
+        """The organizations gh's account belongs to, for the four-things pick;
+        empty when gh is not logged in."""
+        out = self._gh("api", "user/orgs", "--paginate", "--jq", ".[].login", check=False)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def org_access(self, org: str) -> str:
         """Why gh cannot see `org`'s repos, or "" when it can. SAML SSO never
@@ -441,6 +484,9 @@ class GhCLI:
     def repo_exists(self, repo) -> bool:
         return subprocess.run(["gh", "repo", "view", repo, "--json", "name"], capture_output=True,
                               env=self._env).returncode == 0
+
+    def repo_resolves(self, repo) -> str:
+        return self._gh("api", f"repos/{repo}", "--jq", ".full_name", check=False).strip()
 
     def create_repo(self, repo) -> None:
         self._gh("repo", "create", repo, "--private",
@@ -683,34 +729,31 @@ class CraneCLI:
         return _run(["crane", "ls", repo], env=self._env).split()
 
 
-# --- cabal (through its CLI, against a port-forward) ------------------------
+# --- cabal (over HTTP, against a port-forward) ------------------------------
 
 
 class CabalClient(Protocol):
     def login(self, code: str) -> None: ...
     def mint(self, sub: str, scope: str, ttl_days: int) -> str: ...
+    def operator_token(self) -> str: ...   # the token login got: cabal mints no long-lived operator tokens (cabal#403)
 
 
-class CblCLI:
-    """`cbl` from a venv, pointed at a port-forward of the cabal Service.
-
-    CABAL_HOME is a directory the installer owns (the login token lands
-    there); the operator's own ~/.cabal is never touched.
+class HttpCabal:
+    """cabal's two install-time calls, made directly: trade the bootstrap code
+    for an operator token (`POST /auth/bootstrap`, what `cbl login` does) and
+    mint a service token with it (`POST /admin/token/mint-service`, what
+    `cbl token mint-service` does). The token lives in this object for the
+    run and is written nowhere. No `cbl` on the machine, no CABAL_HOME.
     """
 
-    def __init__(self, cbl: str, url: str, home: str, forward: Callable[[], subprocess.Popen] | None = None,
-                 env: dict[str, str] | None = None):
+    def __init__(self, url: str, forward: Callable[[], subprocess.Popen] | None = None):
         # The port-forward is opened on demand, right before each call, and
         # reopened if it is gone: it cannot be opened at startup (the Service
         # does not exist yet on a fresh install) and it dies when the pod it
         # reached restarts (which the fresh-code step does on purpose).
-        self._cbl, self._url, self._home, self._forward = cbl, url, home, forward
-        self._extra = dict(env or {})
+        self._url, self._forward = url.rstrip("/"), forward
         self._pf: subprocess.Popen | None = None
-        os.makedirs(home, mode=0o700, exist_ok=True)
-
-    def _env(self) -> dict[str, str]:
-        return tool_env({**self._extra, "CABAL_HOME": self._home, "CABAL_URL": self._url})
+        self._token = ""
 
     def _port_open(self) -> bool:
         u = urlparse(self._url)
@@ -739,21 +782,44 @@ class CblCLI:
         if self._pf is not None:
             self._pf.terminate()
 
+    def _post(self, path: str, body: dict, what: str, token: str = "") -> dict:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            r = httpx.post(self._url + path, json=body, headers=headers, timeout=30.0)
+        except httpx.HTTPError as exc:
+            raise ToolError(f"{what}: could not reach cabal at {self._url}: {exc}") from None
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise ToolError(f"{what} failed: {str(detail).strip()[-200:]}")
+        return r.json()
+
     def login(self, code) -> None:
         self.ensure_tunnel()
-        proc = subprocess.run([self._cbl, "login"], input=code + "\n", capture_output=True, text=True,
-                              env=self._env())
-        if proc.returncode != 0 or "Logged in" not in proc.stdout + proc.stderr:
-            raise ToolError(f"cbl login failed: {(proc.stdout + proc.stderr).strip()[-200:]}")
+        body = self._post("/auth/bootstrap", {"code": code.strip().upper()}, "cabal login")
+        self._token = str(body.get("access_token", ""))
+        if not self._token:
+            raise ToolError("cabal login did not return a token")
+
+    def operator_token(self) -> str:
+        """The operator token the bootstrap code was traded for. Since cabal 0.5.2
+        (#403) `mint-service` refuses operator scope; an app that must act as the
+        operator (kobo's switchboard) gets this token, which lives as long as
+        cabal's `[cabal] operator_token_ttl_seconds` says."""
+        if not self._token:
+            raise ToolError("cabal: not logged in (the bootstrap code was never traded)")
+        return self._token
 
     def mint(self, sub, scope, ttl_days) -> str:
         self.ensure_tunnel()
-        proc = subprocess.run([self._cbl, "token", "mint-service", "--sub", sub, "--scope", scope,
-                               "--aud", "cabal-core", "--ttl-days", str(ttl_days)],
-                              capture_output=True, text=True, env=self._env())
-        if proc.returncode != 0:
-            raise ToolError(f"cbl token mint-service failed: {proc.stderr.strip()[-200:]}")
-        token = proc.stdout.strip().splitlines()[-1].strip()
+        if not self._token:
+            raise ToolError("cabal mint: not logged in (the bootstrap code was never traded)")
+        body = self._post("/admin/token/mint-service",
+                          {"sub": sub, "scope": [scope], "aud": "cabal-core", "ttl_days": ttl_days},
+                          "cabal mint", token=self._token)
+        token = str(body.get("access_token", "")).strip()
         if token.count(".") != 2:
-            raise ToolError("cbl token mint-service did not print a JWT")
+            raise ToolError("cabal mint did not return a JWT")
         return token

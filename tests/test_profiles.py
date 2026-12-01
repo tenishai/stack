@@ -10,12 +10,11 @@ from stack.profiles import Profile, Profiles
 def test_a_profile_pins_the_environment_and_expands_its_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     p = Profile(name="prod", stack_file="~/stack/prod.yaml", kubeconfig="~/.kube-prod/config",
-                cloud_account="me@example.com", repos="~/src", cbl="~/cabal/.venv/bin/cbl")
+                cloud_account="me@example.com", repos="~/src")
     assert p.env() == {"KUBECONFIG": str(tmp_path / ".kube-prod/config"), "CLOUDSDK_CORE_ACCOUNT": "me@example.com"}
     t = p.target()
     assert t.stack_file == tmp_path / "stack/prod.yaml"
     assert t.repos == tmp_path / "src"
-    assert t.cbl == str(tmp_path / "cabal/.venv/bin/cbl")
     assert t.env == p.env()
     # nothing pinned when nothing is set: the operator's defaults apply
     assert Profile(name="dev", stack_file="x.yaml").env() == {}

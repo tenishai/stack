@@ -27,9 +27,8 @@ registry and applies the manifests. Nothing is built.
 |---|---|
 | A GCP project with billing, and Owner on it | A throwaway. Gojira's identity gets broad IAM in it, and so does the room's. Fine for a sandbox and nowhere else. |
 | A GitHub organization you administer | The deploy repos, kobo's config repo and every agent repo are created there. |
-| `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
+| `git`, `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
 | `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. |
-| cabal's `cbl` | The switchboard's CLI, from a checkout of tenishai/cabal: `uv venv .venv && uv sync` there, then `.venv/bin/cbl`. The installer logs in to cabal with it once and mints the tokens the other apps hold. |
 | About an hour | Gojira's install is sixteen minutes of it; the rest is reading. |
 
 > More than one Google account on this machine? `kubectl` caches its token per
@@ -41,27 +40,30 @@ registry and applies the manifests. Nothing is built.
 ```bash
 git clone https://github.com/tenishai/stack && cd stack
 uv venv .venv && uv sync --locked --extra ui
-git clone https://github.com/tenishai/gojira ../gojira     # Gojira's own install scripts
 .venv/bin/stack ui
 ```
 
 `localhost:8097`. Add a profile: a name, and leave the cluster on "a new
-cluster: this install makes it". The rest is prefilled from what the machine
-knows and each box says what it is: the stack file `examples/stack.yaml` as it
-is (nothing in it is edited); a kubeconfig of this install's own
-(`~/.kube-<name>/config`, written when the cluster exists); your Google
-account (the one gcloud is logged in as; a pick when there are several); an
-env file for Gojira's values (`~/.config/stack/<name>/gojira.env`, need not
-exist); the Gojira checkout `../gojira`; and cabal's `cbl`, the one box to
-type. Picking an existing GKE cluster instead fills its project, region and
-name on the next page.
+cluster: this install makes it". The one other box, your Google account, is a
+pick of the accounts gcloud is logged in as, with the one it uses now picked.
+Nothing else is asked. The profile reads the stack file that ships with the
+installer (`examples/stack.yaml`, the list of apps and their images; nothing in
+it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
+and keeps the new cluster's address in a kubeconfig of its own
+(`~/.kube-<name>/config`, written when the cluster exists) so it stays out of
+your other kubectl work; Profile settings can name other files later. Adding the profile fetches the
+Gojira release the stack file names (`gojira.version`) into
+`~/.cache/stack/gojira/<version>`: that is where Install Gojira runs from, and
+nothing is cloned by hand. Picking an existing GKE cluster instead fills its
+project, region and name on the next page.
 
 ## 2. Four things
 
-The profile page opens on one card: your GitHub organization, your GCP project,
-the region and the cluster name. Press **Save and write the env file**. The
-page writes Gojira's values file from them and from the stack file, and shows
-what the file now holds:
+The profile page opens on one card: your GitHub organization (a pick of the
+ones gh belongs to), your GCP project (a pick of the ones your Google account
+can see), the region and the cluster name. Press **Save**. The page saves them
+on the profile and writes Gojira's values file from them and from the stack
+file; "What was written for Gojira" under the card shows what the file holds:
 
 | Written | From |
 |---|---|
@@ -108,7 +110,7 @@ Press **Install all 4**. One run, the apps in the file's order; the page shows
 its lines as they happen. From a terminal it is:
 
 ```bash
-.venv/bin/stack install examples/stack.yaml --merge-setup-prs --cbl <path to cbl> \
+.venv/bin/stack install examples/stack.yaml --merge-setup-prs \
     --env-file <the env file> --set org=… --set project=… --set region=… --set cluster=…
 ```
 
@@ -120,7 +122,7 @@ What you will see, in order:
    the review: the repo exists for exactly this content). Its CI copies the image
    and applies; pods come up.
 3. **cabal**: the same, then the installer catches cabal's one-time bootstrap
-   code from its log, logs in with `cbl`, and mints the tokens liminal and kobo
+   code from its log, logs in with it, and mints the tokens liminal and kobo
    will hold.
 4. **liminal**: the same, holding its token.
 5. **kobo**: the same, with the ClusterRole applied first and three Secrets; its

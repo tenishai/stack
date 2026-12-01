@@ -109,6 +109,11 @@ class Options:
     yes: bool = False                    # upgrade: the data_mount backup gate was answered
     merge_pins: bool = False             # upgrade: merge the pin PR this run opens (the UI: the press is the review)
     say: Callable[[str], None] = print
+    # What the run is waiting on right now, with how long: set on every poll of
+    # every wait, cleared when the wait ends. The page shows it under the lines,
+    # so a quiet run is never mistaken for a stuck one (the stranger: "nothing
+    # changes, I don't know if it's doing anything"). The CLI ignores it.
+    now: Callable[[str], None] = lambda text: None
     # Criterion 5: a `file:`/`template:` source whose file is absent pauses the run
     # until a person puts it there. on_pause may answer an Event that cuts the poll
     # short (the page's Done button); the CLI leaves both alone and polls.
@@ -260,12 +265,14 @@ class Installer:
             return
         args = shlex.split(app.setup.run)
         self.o.say(f"  {app.name}: running `{app.setup.run}` in the pod")
+        self.o.now(f"{app.name}: its setup command is running in the pod (`{app.setup.run}`)")
         try:
             out = self.c.kubectl.exec(app.namespace, app.name, args)
         except ToolError as exc:
             raise ToolError(f"{app.name}: `{app.setup.run}` failed: {exc}") from None
         for ln in [x for x in out.splitlines() if x.strip()][-8:]:
             self.o.say(f"    {ln.strip()}")
+        self.o.now("")
         self.report.note(f"{app.name}: setup ran (`{app.setup.run}`)", self.o.say)
         if app.setup.restart:
             self.c.kubectl.restart(app.namespace, app.name)
@@ -315,6 +322,20 @@ class Installer:
         if not self.c.github.repo_exists(app.deploy_repo):
             self.c.github.create_repo(app.deploy_repo)
             self.report.note(f"{app.name}: created deploy repo {app.deploy_repo}", self.o.say)
+        else:
+            # A k8s/base file the repo already has is Gojira's now: its setup PR
+            # rewrites what it owns there (node placement, probes, resources), and
+            # copying the upstream's copy back would undo that on every press and
+            # provision again (the stranger run: an arm64 selector in every
+            # upstream, stripped by Gojira, re-imposed by the installer, forever).
+            # gojira.yaml is the installer's and is kept current; a base file the
+            # repo lacks is added.
+            try:
+                present = set(self.c.github.list_dir(app.deploy_repo, "k8s/base"))
+            except ToolError:
+                present = set()
+            files = {p: t for p, t in files.items()
+                     if not (p.startswith("k8s/base/") and p[len("k8s/base/"):] in present)}
         changed = self.c.github.push_files(app.deploy_repo, files, f"deploy {app.image}")
         self.report.note(f"{app.name}: deploy repo {app.deploy_repo} "
                          + (f"updated ({changed} files)" if changed else "current"), self.o.say)
@@ -419,22 +440,43 @@ class Installer:
         self.report.note(f"{app.name}: connected (app {row.id}, new)", self.o.say)
         return row
 
+    def _waiting(self, text: str, since: float) -> None:
+        """Tell the run what it waits on and for how long (Options.now)."""
+        s = int(time.monotonic() - since)
+        self.o.now(f"{text} (for {s // 60} min {s % 60} s)" if s >= 60 else f"{text} (for {s} s)")
+
     def wait_provisioned(self, row: AppRow) -> AppRow:
-        deadline = time.monotonic() + self.o.rollout_seconds
+        since = time.monotonic()
+        deadline = since + self.o.rollout_seconds
         while row.status not in (ACTIVE, AWAITING_PR, FAILED):
+            self._waiting(f"{row.name}: Gojira is provisioning it (status {row.status})", since)
             if time.monotonic() > deadline:
                 raise ToolError(f"{row.name}: still {row.status} after {self.o.rollout_seconds:.0f}s")
             time.sleep(self.o.poll_seconds)
             row = self.c.gojira.app(row.id)
+        self.o.now("")
         return row
 
     def apply_configmaps(self, app: App) -> None:
+        """Each configmap the stack file names: created when absent, updated when
+        a key's value differs from what the file now says (and the app restarted
+        to read it, when it is running), left alone when equal. Configmaps carry
+        no secrets, so comparing them is plain reading."""
         for name, keys in app.configmaps.items():
+            data = {k: self.resolve(app, s, f"configmap {name}/{k}") for k, s in keys.items()}
             if self.c.kubectl.configmap_exists(app.namespace, name):
-                self.report.note(f"{app.name}: configmap {name} exists", self.o.say)
+                changed = [k for k, v in data.items() if self.c.kubectl.configmap_value(app.namespace, name, k) != v]
+                if not changed:
+                    self.report.note(f"{app.name}: configmap {name} exists", self.o.say)
+                    continue
+                self.c.kubectl.apply_configmap(app.namespace, name, data)
+                self.report.note(f"{app.name}: configmap {name} updated ({', '.join(changed)})", self.o.say)
+                _, total = self.c.kubectl.pods_ready(app.namespace)
+                if total:
+                    self.c.kubectl.restart(app.namespace, app.name)
+                    self.report.note(f"{app.name}: restarted to read configmap {name}", self.o.say)
                 continue
-            self.c.kubectl.apply_configmap(app.namespace, name,
-                                           {k: self.resolve(app, s, f"configmap {name}/{k}") for k, s in keys.items()})
+            self.c.kubectl.apply_configmap(app.namespace, name, data)
             self.report.note(f"{app.name}: configmap {name} created", self.o.say)
 
     def apply_secrets(self, app: App) -> None:
@@ -485,14 +527,17 @@ class Installer:
             if not auto:
                 self.o.say(f"  {app.name}: waiting for someone to merge {url}")
             self.report.waited_on.append(url)
-            deadline = time.monotonic() + self.o.pr_wait_seconds
+            since = time.monotonic()
+            deadline = since + self.o.pr_wait_seconds
             while state == "open":
+                self._waiting(f"{app.name}: waiting for {url} to merge", since)
                 if time.monotonic() > deadline:
                     raise ToolError(f"{app.name}: {url} still open after {self.o.pr_wait_seconds:.0f}s")
                 time.sleep(self.o.poll_seconds)
                 state = self.c.github.pr_state(url)
                 if state == "open" and auto and self.try_merge(app, url):
                     state = "merged"
+            self.o.now("")
         if state == "merged":
             row = self.c.gojira.sync(row.id)
             self.report.note(f"{app.name}: setup PR merged, synced ({row.status})", self.o.say)
@@ -532,24 +577,31 @@ class Installer:
 
     def wait_run(self, app: App) -> str:
         """The conclusion of the latest workflow run once it completes."""
-        deadline = time.monotonic() + self.o.rollout_seconds
+        since = time.monotonic()
+        deadline = since + self.o.rollout_seconds
         time.sleep(min(self.o.poll_seconds, 5))  # the dispatch takes a moment to appear
         while True:
             status, conclusion = self.c.github.last_run(app.connected_repo, WORKFLOW)
             if status == "completed":
+                self.o.now("")
                 return conclusion
+            self._waiting(f"{app.name}: the deploy run on GitHub is {status}: "
+                          f"https://github.com/{app.connected_repo}/actions", since)
             if time.monotonic() > deadline:
                 raise ToolError(f"{app.name}: the deploy is still {status} after "
                                 f"{self.o.rollout_seconds:.0f}s")
             time.sleep(self.o.poll_seconds)
 
     def wait_ready(self, app: App) -> None:
-        deadline = time.monotonic() + self.o.rollout_seconds
+        since = time.monotonic()
+        deadline = since + self.o.rollout_seconds
         while True:
             ready, total = self.c.kubectl.pods_ready(app.namespace)
             if total and ready == total:
+                self.o.now("")
                 self.report.note(f"{app.name}: {ready}/{total} pods ready", self.o.say)
                 return
+            self._waiting(f"{app.name}: {ready}/{total} pods ready", since)
             if time.monotonic() > deadline:
                 raise ToolError(f"{app.name}: {ready}/{total} pods ready after {self.o.rollout_seconds:.0f}s")
             time.sleep(self.o.poll_seconds)
@@ -563,7 +615,7 @@ class Installer:
         what the log shows from the last few minutes, and on a miss or a
         refusal the deployment is restarted once for a fresh one."""
         if self.c.cabal is None:
-            raise ToolError("no cabal client configured (cbl)")
+            raise ToolError("no cabal client configured")
         code = self.c.kubectl.logs_grep(app.namespace, app.name, BOOTSTRAP_CODE, since="4m")
         if code:
             try:
@@ -575,11 +627,14 @@ class Installer:
         else:
             self.o.say(f"  {app.name}: no fresh bootstrap code in the log; restarting for one")
         self.c.kubectl.restart(app.namespace, app.name)
-        deadline = time.monotonic() + self.o.bootstrap_seconds
+        since = time.monotonic()
+        deadline = since + self.o.bootstrap_seconds
         while True:
             code = self.c.kubectl.logs_grep(app.namespace, app.name, BOOTSTRAP_CODE, since="4m")
             if code:
+                self.o.now("")
                 break
+            self._waiting(f"{app.name}: waiting for a fresh bootstrap code in its log after the restart", since)
             if time.monotonic() > deadline:
                 raise ToolError(f"{app.name}: no bootstrap code in its log after a restart; "
                                 "is `cabal.bootstrap_code` set to `log`?")
@@ -699,13 +754,16 @@ class Installer:
             return
         self.o.say(f"  {app.name}: waiting for someone to merge {url}")
         self.report.waited_on.append(url)
-        deadline = time.monotonic() + self.o.pr_wait_seconds
+        since = time.monotonic()
+        deadline = since + self.o.pr_wait_seconds
         state = self.c.github.pr_state(url)
         while state == "open":
+            self._waiting(f"{app.name}: waiting for the pin PR {url} to merge", since)
             if time.monotonic() > deadline:
                 raise ToolError(f"{app.name}: {url} still open after {self.o.pr_wait_seconds:.0f}s")
             time.sleep(self.o.poll_seconds)
             state = self.c.github.pr_state(url)
+        self.o.now("")
         if state != "merged":
             raise ToolError(f"{app.name}: the pin PR {url} is {state}")
         self.report.note(f"{app.name}: pin merged ({url})", self.o.say)
@@ -736,15 +794,22 @@ class Installer:
         if not digest:
             return
         marked = self.c.github.last_run(app.connected_repo, WORKFLOW)
-        deadline = time.monotonic() + self.o.rollout_seconds
+        since = time.monotonic()
+        deadline = since + self.o.rollout_seconds
         saw_running = False
         while True:
             image = self.c.kubectl.deployed_image(app.namespace, app.name)
-            ready, total = self.c.kubectl.pods_ready(app.namespace)
+            # the pods ON the new image, not whatever is ready in the namespace:
+            # the old pod stays ready while it terminates, under a template that
+            # already names the new digest
+            ready, total = self.c.kubectl.pods_ready(app.namespace, image)
             if digest in image and total and ready == total:
+                self.o.now("")
                 self.report.note(f"{app.name}: rolled, {ready}/{total} pods on {digest[:19]}…", self.o.say)
                 return
             status, conclusion = self.c.github.last_run(app.connected_repo, WORKFLOW)
+            self._waiting(f"{app.name}: deploy run {status}, {ready}/{total} pods on the new image: "
+                          f"https://github.com/{app.connected_repo}/actions", since)
             if status in ("queued", "in_progress"):
                 saw_running = True
             if status == "completed" and conclusion != "success" \
@@ -773,6 +838,13 @@ class Installer:
         if s.kind == "cabal-token":
             if self.c.cabal is None:
                 raise ToolError(f"{app.name}: needs a cabal token but cabal is not up yet")
+            if s.cabal_scope == "operator":
+                # cabal 0.5.2 (#403): operator tokens come from bootstrap only. The app
+                # gets the one this run logged in with; its life is cabal's
+                # [cabal] operator_token_ttl_seconds (the stranger file says 90 days).
+                self.o.say(f"  {app.name}: {label or s.arg} is the operator token this run logged in with "
+                           "(cabal mints no long-lived operator tokens; it lasts operator_token_ttl_seconds)")
+                return self.c.cabal.operator_token()
             return self.c.cabal.mint(s.cabal_sub, s.cabal_scope, self.o.token_ttl_days)
         raise ToolError(f"unknown source {s.kind}")
 
@@ -815,9 +887,27 @@ class Installer:
             out["installation_id"] = self._installation_id
         return out
 
-    def _path(self, s: Source) -> Path:
-        """A relative `file:`/`template:` path is relative to the stack file."""
+    def _path(self, s: Source, label: str = "") -> Path:
+        """A relative `file:`/`template:` path is relative to the stack file.
+        `{app_pem}` in the path is the App's key wherever the App card stored it
+        (GOJIRA_GITHUB_APP_PEM in the run's env file): the stranger keeps the key
+        where he likes and the stack file does not name a place."""
+        if "{app_pem}" in s.arg:
+            p = Path(s.arg.replace("{app_pem}", self._app_pem(label))).expanduser()
+            return p if p.is_absolute() else self.o.stack_dir / p
         return s.path if s.path.is_absolute() else self.o.stack_dir / s.path
+
+    def _app_pem(self, label: str) -> str:
+        from stack import envfile
+
+        if self.o.env_file is None or not self.o.env_file.exists():
+            raise ToolError(f"{label} names the App's key ({{app_pem}}) but this run has no env file to read "
+                            "GOJIRA_GITHUB_APP_PEM from (the profile's env file; --env-file on the command line)")
+        pem = envfile.plain(envfile.get(self.o.env_file.read_text(), "GOJIRA_GITHUB_APP_PEM"))
+        if not pem:
+            raise ToolError(f"{label} names the App's key but {self.o.env_file} has no GOJIRA_GITHUB_APP_PEM yet "
+                            "(the App card stores it)")
+        return pem
 
     def _present(self, app: App, s: Source, label: str) -> Path:
         """The source's file, once it is there. A missing file is a pause, not a
@@ -825,10 +915,10 @@ class Installer:
         on_pause, and looks again every poll (or at once when the pause's event
         is set) until it appears or file_wait_seconds pass. The file's contents
         are read by the caller, after this, and go nowhere but the cluster."""
-        path = self._path(s)
+        why = f"{app.name}: {label or s.kind + ':' + s.arg}"
+        path = self._path(s, why)
         if path.exists():
             return path
-        why = f"{app.name}: {label or s.kind + ':' + s.arg}"
         self.o.say(f"  {why} needs {path}, which is not there; put it there and the run continues")
         event = self.o.on_pause(path, why)
         deadline = time.monotonic() + self.o.file_wait_seconds
