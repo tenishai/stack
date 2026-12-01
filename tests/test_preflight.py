@@ -167,6 +167,37 @@ apps:
     assert check_org_repos(stack, target, gh) == []
 
 
+def test_skills_are_a_row_naming_where_they_go_and_the_missing_publisher(tmp_path):
+    """Shaz: "where are the skills coming from?" None ship with kobo; they go in
+    <org>/kobo-skills and reach the bucket through that repo's publish workflow,
+    which has no cloud identity in a stranger's template. The row says so, and
+    says how to publish by hand until one is set."""
+    from stack.preflight import check_skills
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\nskills_repo: kobo-skills\n'
+                                         'skills_bucket: "{project}-kobo-skills"\n')
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "acme/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+""")
+    target.values = {"org": "acme", "project": "acme-agents", "region": "us-central1", "cluster": "gojira-sandbox"}
+    gh = FakeGitHub()
+    row = _by(check_skills(stack, target, gh), "kobo: skills acme/kobo-skills")
+    assert row.status == "warn" and "none ship with kobo" in row.detail
+    assert "kobo's first run makes it" in row.detail and "--bucket acme-agents-kobo-skills" in row.detail
+    gh.repos["acme/kobo-skills"] = {"README.md": ""}
+    row = _by(check_skills(stack, target, gh), "kobo: skills acme/kobo-skills")
+    assert row.status == "warn" and "(exists)" in row.detail
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\nskills_repo: kobo-skills\n'
+                                         'skills_bucket: "{project}-kobo-skills"\n'
+                                         'skills_publish_wif_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g\n'
+                                         'skills_publish_service_account: skills@acme-agents.iam.gserviceaccount.com\n')
+    row = _by(check_skills(stack, target, gh), "kobo: skills acme/kobo-skills")
+    assert row.status == "ok" and "as skills@acme-agents.iam.gserviceaccount.com" in row.detail
+    target.values = {}
+    assert check_skills(stack, target, gh) == []
+
+
 def test_no_cluster_yet_is_a_warn_naming_what_install_gojira_makes(tmp_path, monkeypatch):
     """The stranger's Check before the cluster exists said FAIL "has no namespace
     'gojira'. Is KUBECONFIG the install's…": a riddle for a cluster terraform has
