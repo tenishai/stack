@@ -52,6 +52,11 @@ releases yet; everything is under Unreleased.
   another cluster's file. Check now has a row for every app whose config template names an
   `org_repo`: absent (the app's first run makes it), this install's, another install's with the
   project and cluster it names, or a rename forward, which is a stop.
+- **Check names where skills come from.** None ship with kobo (the stranger run, 2026-12-01: the
+  first clean bootstrap made `<org>/kobo-skills` and the catalog came up with skills=0). The row
+  says skills go in that repo, that its publish workflow has no cloud identity in a stranger's
+  template (`skills_publish_wif_provider` and `skills_publish_service_account` blank), and how to
+  publish by hand from a signed-in machine until one is set.
 - **The page before a cluster exists.** A kubeconfig with nothing to read used to be
   "unknown": no App card, no Install Gojira, though terraform would make the cluster. When
   the env file says `GOJIRA_TERRAFORM=1` and names a `CLUSTER`, the page now says "no cluster
@@ -143,6 +148,10 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **The stranger's kobo says its open room is on purpose.** `examples/stack/kobo-config.template.yaml`
+  left `allow_unauthenticated` unset beside an empty `iap_audience`, so kobo 0.3.86 logged an ERROR
+  at every boot (its issue #198: an open room must never be silent). The template sets it, with the
+  line to swap for `iap_audience` behind a sign-in proxy.
 - **Install Gojira was gated on a checkout the stranger no longer has.** Since the release is
   fetched at `gojira.version`, a new profile has no `gojira_repo`; the page still required one
   for the button and said "Set the profile's Gojira checkout". The env file is the only gate.
