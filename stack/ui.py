@@ -600,7 +600,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 run.paused = None
 
             # The press is the review: PRs this run opens on the install's own repos are merged by it.
-            report = perform(target, "install", apps, merge_setup_prs=True, merge_pins=True, say=run.say,
+            report = perform(target, "install", apps, merge_setup_prs=True, merge_pins=True, say=run.say, now=run.set_now,
                              on_pause=on_pause, on_resume=on_resume)
             run.doors = list(report.doors)   # what to open now: a button per door on the run page
             run.add("ok", f"done: {len(report.done)} steps")
@@ -767,7 +767,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             old, new = _runs.set_image(target, app_name, tag, crane(target.env))   # refuses before writing
             run.add("info", f"{app_name}: stack file now pins {new} (was {old})")
             report = perform(target, "upgrade", [app_name], merge_setup_prs=True, merge_pins=True, yes=yes,
-                             say=run.say)
+                             say=run.say, now=run.set_now)
             run.add("ok", f"done: {len(report.done)} steps")
 
         return _started(request, runner.start(name, "upgrade", f"{app_name} to {tag}", work))

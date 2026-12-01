@@ -64,7 +64,8 @@ def open_gojira(stack: Stack, target: Target, say: Callable[[str], None] = print
 def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bool = False,
             yes: bool = False, merge_pins: bool = False, say: Callable[[str], None] = print,
             on_pause: Callable[[Path, str], threading.Event | None] | None = None,
-            on_resume: Callable[[], None] | None = None) -> Report:
+            on_resume: Callable[[], None] | None = None,
+            now: Callable[[str], None] | None = None) -> Report:
     """`stack install` or `stack upgrade` on `target`. Raises ToolError with
     the sentence to show; never prints a traceback. `on_pause(path, why)` is
     told when the run waits for a file a person must put there (criterion 5)
@@ -75,6 +76,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
 
     pause_cb: Callable[[Path, str], threading.Event | None] = on_pause or _no_pause
     resume_cb: Callable[[], None] = on_resume or (lambda: None)
+    now_cb: Callable[[str], None] = now or (lambda text: None)
     try:
         stack = Stack.load(target.stack_file, target.values)
     except ValueError as exc:
@@ -89,7 +91,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
         if action == "upgrade":
             clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), crane=CraneCLI(env))
             opts = Options(stack_dir=target.stack_file.parent, repo_root=target.stack_file.parent,
-                           merge_setup_prs=merge_setup_prs, yes=yes, merge_pins=merge_pins, say=say, on_pause=pause_cb, on_resume=resume_cb,
+                           merge_setup_prs=merge_setup_prs, yes=yes, merge_pins=merge_pins, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                            values=target.values, env_file=target.env_file)
             return Installer(stack, clients, opts).upgrade(apps)
         if action != "install":
@@ -103,7 +105,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
             cabal = HttpCabal(f"http://127.0.0.1:{port}", forward=lambda: kubectl.port_forward(ns, svc, port, 80))
         clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), cabal=cabal)
         opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root,
-                       merge_setup_prs=merge_setup_prs, say=say, on_pause=pause_cb, on_resume=resume_cb,
+                       merge_setup_prs=merge_setup_prs, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                        values=target.values, env_file=target.env_file)
         return Installer(stack, clients, opts).install(apps)
     finally:
@@ -196,6 +198,9 @@ class Run:
     ok: bool | None = None
     lines: list[Line] = field(default_factory=list)
     paused: Pause | None = None
+    # What the run is waiting on right now (Options.now): shown under the lines
+    # while it runs, never kept; a restarted `stack ui` has nothing to show here.
+    now: str = ""
     # What a finished install offers to open (Report.doors); the page shows a button per door.
     doors: list = field(default_factory=list)
     # Slice 6 (criterion 7): every line also goes to the run's file, so a restarted
@@ -213,6 +218,9 @@ class Run:
         self.lines.append(Line(level, text))
         if self.sink is not None:
             self.sink({"level": level, "text": text})
+
+    def set_now(self, text: str) -> None:
+        self.now = text
 
     def say(self, text: str) -> None:
         """The engine's `say`: `== app` headings, everything else a step."""

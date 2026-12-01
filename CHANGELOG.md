@@ -36,6 +36,10 @@ releases yet; everything is under Unreleased.
   longer listed is still offered); each box has one line saying what it is; the button says
   Save; what was written for Gojira is a folded receipt once something is. The strip names the
   apps, not the stack file's path.
+- **The run page says what it is waiting on.** Between lines a run can be quiet for minutes
+  (a deploy run on GitHub, a PR, pods, a bootstrap code) and the stranger could not tell a
+  quiet run from a stuck one. Every wait now reports what it waits on, with the link and
+  for how long, on a "now" line under the lines; it goes when the wait ends.
 - **The GitHub App card speaks to a stranger.** Not red; the App is made in the organization
   the four things named, not the apps' upstream org; the key is kept "somewhere on this
   machine", not "next to your Gojira checkout"; the walkthrough is a link to the doc at the

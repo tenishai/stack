@@ -78,6 +78,35 @@ def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
     assert "nope.yaml" in site.get("/p/broken").text
 
 
+def test_the_run_page_says_what_the_run_is_waiting_on_while_it_waits(tmp_path):
+    """The stranger watched ten lines for minutes: "nothing changes, I don't know
+    if it's doing anything or stuck". A run tells the page what it waits on
+    (perform's `now`); the lines block shows it while it runs, never after."""
+    gate = threading.Event()
+
+    def perform(target, action, apps, *, say=print, now=lambda t: None, **_):
+        say("== litellm")
+        now("litellm: the deploy run on GitHub is queued: https://github.com/o/r/actions (for 3 min 2 s)")
+        gate.wait(5)
+        now("")
+        return Report(done=["litellm: deployed"])
+
+    runner = Runner()
+    site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [],
+                               github=lambda **kw: FakeGitHub(), gcloud=lambda **kw: FakeGcloud()))
+    site.post("/profiles", data={"name": "dogfood", "stack_file": str(DOGFOOD), "kubeconfig": KUBE})
+    site.post("/p/dogfood/install", data={"apps": ["litellm"]}, follow_redirects=False)
+    deadline = time.monotonic() + 5
+    while runner.runs[1].now == "" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    page = site.get("/runs/1/lines").text
+    assert "the deploy run on GitHub is queued" in page and "for 3 min 2 s" in page and 'class="line now"' in page
+    gate.set()
+    _wait(runner.runs[1])
+    page = site.get("/runs/1/lines").text
+    assert 'class="line now"' not in page and "deploy run on GitHub" not in page
+
+
 def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
     _add(site)
     r = site.post("/p/dogfood/install", data={"apps": ["litellm", "boom"]}, follow_redirects=False)

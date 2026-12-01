@@ -9,7 +9,7 @@ import yaml
 from stack.clients import AppRow, ToolError
 from stack.model import Stack
 from stack.steps import Clients, Installer, Options
-from tests.fakes import FakeCabal, FakeGitHub, FakeGojira, FakeKubectl
+from tests.fakes import FakeCabal, FakeCrane, FakeGitHub, FakeGojira, FakeKubectl
 
 ROOT = Path(__file__).parent.parent
 
@@ -613,6 +613,31 @@ def test_a_template_takes_the_four_and_the_app_from_the_env_file(home):
     assert doc == {"github_org": "myorg", "org_repo": "myorg/kobo-config", "gcp_project": "my-proj",
                    "gojira_token": "tok-123", "github_app_id": "5141957", "github_app_installation_id": "77"}
     assert "installation_id:5141957:myorg" in github.calls
+
+
+def test_every_wait_tells_the_run_what_it_waits_on_and_for_how_long(home):
+    """Options.now is set on each poll of a wait with the thing and the elapsed
+    time, and cleared when the wait ends (the stranger's quiet-page finding)."""
+    import threading
+    seen: list[str] = []
+    stack = _stack(home, [{"name": "litellm", "repo": "o/litellm", "deploy_repo": "o/infra-litellm-deploy",
+                           "image": "r/litellm:v1@sha256:aaaa"}])
+    kubectl, github = FakeKubectl(), FakeGitHub()
+    kubectl.pods_script["litellm"] = [[(False, "r/litellm:v1", [False])], [(False, "r/litellm:v1", [True])]]
+    clients = Clients(gojira=FakeGojira(), kubectl=kubectl, github=github, crane=FakeCrane(), cabal=None)
+    inst = Installer(stack, clients, Options(stack_dir=home, repo_root=home, poll_seconds=0.01, now=seen.append))
+    inst.wait_ready(stack.apps[0])
+    assert seen[0].startswith("litellm: 0/1 pods ready (for ") and seen[-1] == ""
+    github.runs["o/infra-litellm-deploy"] = ("queued", "")
+    seen.clear()
+
+    def flip():
+        time.sleep(0.05)
+        github.runs["o/infra-litellm-deploy"] = ("completed", "success")
+    threading.Thread(target=flip).start()
+    assert inst.wait_run(stack.apps[0]) == "success"
+    assert any(s.startswith("litellm: the deploy run on GitHub is queued: https://github.com/o/infra-litellm-deploy/actions (for ") for s in seen)
+    assert seen[-1] == ""
 
 
 def test_a_file_source_at_app_pem_reads_the_key_the_app_card_stored(home):
