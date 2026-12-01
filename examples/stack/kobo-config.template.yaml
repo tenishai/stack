@@ -39,6 +39,8 @@ workdir: /data/work
 db_url: sqlite:////data/kobo.db
 ui_dist: /srv/ui
 iap_audience: ""                     # empty: no sign-in proxy; reach the room through a port-forward
+allow_unauthenticated: true          # says the open room is on purpose; without it kobo logs an ERROR at every boot.
+                                     # Behind a sign-in proxy: set iap_audience and drop this line.
 # The same GitHub App Gojira uses (install.md step 2): its id and the id of its
 # installation on your org, both read when the Secret is written; and where the
 # Secret kobo-github mounts the key.

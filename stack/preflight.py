@@ -91,10 +91,9 @@ def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None]
     return out
 
 
-def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
-    """(app, org repo) for every app whose config template names an `org_repo`:
-    the repo the app reads its org-wide config from at boot and makes on its
-    first run when it is not there (kobo's <org>/kobo-config)."""
+def _template_docs(stack: Stack, target: Target) -> list[tuple[str, dict]]:
+    """(app, parsed YAML) for every config template the stack fills with the
+    four things: what the app will read at boot, seen before it boots."""
     import yaml
 
     from stack.site import fill
@@ -112,9 +111,50 @@ def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
                     doc = yaml.safe_load(fill(path.read_text(), target.values)) or {}
                 except (ValueError, yaml.YAMLError):
                     continue        # the four are not set yet, or not YAML: nothing to name
-                repo = doc.get("org_repo") if isinstance(doc, dict) else None
-                if isinstance(repo, str) and "/" in repo:
-                    out.append((app.name, repo))
+                if isinstance(doc, dict):
+                    out.append((app.name, doc))
+    return out
+
+
+def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
+    """(app, org repo) for every app whose config template names an `org_repo`:
+    the repo the app reads its org-wide config from at boot and makes on its
+    first run when it is not there (kobo's <org>/kobo-config)."""
+    out = []
+    for app, doc in _template_docs(stack, target):
+        repo = doc.get("org_repo")
+        if isinstance(repo, str) and "/" in repo:
+            out.append((app, repo))
+    return out
+
+
+def check_skills(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
+    """What an assembled agent can be given: none ship with kobo. Skills live in
+    <org>/<skills_repo> (made by kobo's first run) and reach the room only through
+    that repo's publish workflow, which signs in to the bucket with the identity
+    the template names in skills_publish_wif_provider + skills_publish_service_account.
+    A stranger's template leaves both blank (the stranger run, 2026-12-01: the
+    bootstrap made tenishai/kobo-skills with `workload_identity_provider:` empty;
+    the catalog came up with skills=0), so the row says where skills go and that a
+    merged one will not arrive until an identity is set or someone publishes by hand."""
+    out = []
+    for app, doc in _template_docs(stack, target):
+        org, name, bucket = doc.get("github_org"), doc.get("skills_repo"), doc.get("skills_bucket")
+        if not (isinstance(org, str) and isinstance(name, str) and org and name):
+            continue
+        repo = f"{org}/{name}"
+        there = "exists" if github.repo_exists(repo) else f"{app}'s first run makes it"
+        provider, account = doc.get("skills_publish_wif_provider"), doc.get("skills_publish_service_account")
+        what = f"{app}: skills {repo}"
+        if provider and account:
+            out.append(Check(what, "ok", f"{there}; a merged skill is published to {bucket} as {account}"))
+        else:
+            out.append(Check(what, "warn", f"none ship with {app}; they go in {repo} ({there}), and its publish "
+                                           f"workflow has no cloud identity (skills_publish_wif_provider and "
+                                           f"skills_publish_service_account are blank in the template): a merged "
+                                           f"skill reaches {bucket} only when one is set, or by hand from a "
+                                           f"signed-in machine: `python .github/scripts/publish_skills.py "
+                                           f"--bucket {bucket}` in a clone of {repo}"))
     return out
 
 
@@ -293,6 +333,7 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
         gh = GhCLI(target.env)
         out += check_github(stack, gh)
         out += check_org_repos(stack, target, gh)
+        out += check_skills(stack, target, gh)
     except ToolError as exc:
         out.append(Check("gh login", "fail", str(exc)))
     # The cluster row: a missing namespace is a different case from an unreadable
