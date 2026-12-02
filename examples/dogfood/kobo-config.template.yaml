@@ -24,6 +24,9 @@ workdir: /data/work
 db_url: sqlite:////data/kobo.db
 ui_dist: /srv/ui
 iap_audience: ""
+allow_unauthenticated: true          # says the open room is on purpose. A kobo release after 0.3.91
+                                     # does not start without this line or a sign-in. Behind a sign-in
+                                     # proxy: set iap_audience and drop it.
 github_app_id: "5141957"
 github_app_installation_id: "166677836"
 github_app_private_key_path: /secrets/github/private-key.pem
