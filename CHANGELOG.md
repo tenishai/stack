@@ -15,7 +15,7 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
-- **A release tag publishes the package to PyPI.** A new `.github/workflows/pypi.yml` runs on a pushed `vX.Y.Z` tag: it checks the tag against `pyproject.toml`, builds the sdist and wheel with `SOURCE_DATE_EPOCH` at the commit time, runs `twine check --strict`, and publishes them to `tenish-stack` by Trusted Publishing.
+- **A release tag publishes the package to PyPI.** A new `.github/workflows/pypi.yml` runs on a pushed `vX.Y.Z` tag: it checks the tag against `pyproject.toml`, refuses a tag that isn't on main, builds the sdist and wheel with `SOURCE_DATE_EPOCH` at the commit time and runs `twine check --strict` in a `build` job with no upload token, and a `pypi` job that only downloads those files publishes them to `tenish-stack` by Trusted Publishing.
 
 - **The add-profile form asks a name.** The stranger run (2026-11-30) met twelve boxes labelled
   with flag names and placeholders that were our own paths, and nothing on the page said what
