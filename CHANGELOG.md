@@ -155,6 +155,10 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **The dogfood kobo says its open room is on purpose.** `examples/dogfood/kobo-config.template.yaml`
+  had an empty `iap_audience` and no `allow_unauthenticated`. The next kobo release turns the
+  boot ERROR for that into a refusal to start, so a room built from the template would not come
+  up after the upgrade. The template sets the line, as `examples/stack` already does.
 - **The stranger's kobo says its open room is on purpose.** `examples/stack/kobo-config.template.yaml`
   left `allow_unauthenticated` unset beside an empty `iap_audience`, so kobo 0.3.86 logged an ERROR
   at every boot (its issue #198: an open room must never be silent). The template sets it, with the
