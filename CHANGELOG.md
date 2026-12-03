@@ -15,6 +15,8 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **A release tag publishes the package to PyPI.** A new `.github/workflows/pypi.yml` runs on a pushed `vX.Y.Z` tag: it checks the tag against `pyproject.toml`, builds the sdist and wheel with `SOURCE_DATE_EPOCH` at the commit time, runs `twine check --strict`, and publishes them to `tenish-stack` by Trusted Publishing.
+
 - **The add-profile form asks a name.** The stranger run (2026-11-30) met twelve boxes labelled
   with flag names and placeholders that were our own paths, and nothing on the page said what
   a stack file, a kubeconfig or a repo clone was. The form now asks a name and offers a

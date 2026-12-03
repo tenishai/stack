@@ -1,6 +1,7 @@
 [project]
 name = "tenish-stack"
 version = "0.1.0"
+readme = "README.md"
 description = "Install the tenish stack on a Gojira: one file, one command, the merges stay with a person."
 requires-python = ">=3.12"
 license = "MIT"
