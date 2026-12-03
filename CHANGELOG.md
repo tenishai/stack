@@ -6,6 +6,13 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **The example stack file installs Gojira v1.4.0** (was v1.3.1): the setup PR is
+  merged once GitHub has judged it, gateway and agent probes wait 3 seconds, the
+  runner knob is `GOJIRA_CI_RUNNER`, and a Mac install no longer reads `-dirty`
+  (the provider lock knows three platforms). Install Gojira fetches that tag.
+
 ### Added
 
 - **The add-profile form asks a name.** The stranger run (2026-11-30) met twelve boxes labelled
