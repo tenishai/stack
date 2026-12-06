@@ -106,6 +106,7 @@ installer to write and connect:
     contract:                                  # merged last into that gojira.yaml: the install's facts
       env: { VERTEX_PROJECT: acme-prod }
       identity: { gcp_roles: [roles/aiplatform.user] }
+      data_mount: null                         # a key set to null removes the upstream's key
 ```
 
 The upstream's `build_args`, `arch` and `node_selector` are left behind: nothing

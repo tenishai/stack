@@ -6,6 +6,16 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A contract key set to null removes the upstream's key.** The installer wrote
+  `data_mount: null` into the deploy repo's gojira.yaml, Gojira's own render of
+  that contract leaves an absent key out, so the two never read the same and
+  every later Install press on the app opened one more setup pull request (one
+  failed CI run and one roll each time; the prod room's move off its volume,
+  2026-12-03). `null` now drops the key, at the top level and inside a mapping
+  (`identity: {gsa: null}` keeps the roles and drops the account), and the
+  page's `gojira.env` derivation reads the contract the same way.
 ### Changed
 
 - **The example stack file installs Gojira v1.4.0** (was v1.3.1): the setup PR is
