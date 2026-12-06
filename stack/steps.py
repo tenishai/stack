@@ -157,6 +157,32 @@ class Report:
         say(f"  {line}")
 
 
+
+def merge_contract(doc: dict[str, Any], contract: dict[str, Any]) -> None:
+    """The stack file's `contract:` over the upstream's gojira.yaml, in place.
+
+    A mapping merges one level deep (the upstream's `env` keeps what the
+    contract does not name); anything else replaces. A key set to null
+    REMOVES the upstream's key instead of writing `key: null`: Gojira's own
+    render of the contract leaves an absent key out, so a null written here
+    would differ from Gojira's copy and every later Install press would open
+    one more setup pull request (the prod room's move off its volume,
+    `data_mount: null`, 2026-12-03). The same inside a mapping: `identity:
+    {gsa: null}` drops the upstream's account and keeps its roles.
+    """
+    for key, value in contract.items():
+        if value is None:
+            doc.pop(key, None)
+        elif isinstance(value, dict) and isinstance(doc.get(key), dict):
+            merged = {**doc[key], **{k: v for k, v in value.items() if v is not None}}
+            for k in [k for k, v in value.items() if v is None]:
+                merged.pop(k, None)
+            doc[key] = merged
+        elif isinstance(value, dict):
+            doc[key] = {k: v for k, v in value.items() if v is not None}
+        else:
+            doc[key] = value
+
 class Installer:
     def __init__(self, stack: Stack, clients: Clients, opts: Options):
         self.stack, self.c, self.o = stack, clients, opts
@@ -377,8 +403,7 @@ class Installer:
         doc = {"app": app.name, "class": app.workload_class, "image": app.image,
                "environments": [{"name": app.environment, "cluster": self.stack.cluster.name,
                                  "namespace": app.namespace}], **doc}
-        for key, value in app.contract.items():
-            doc[key] = {**doc[key], **value} if isinstance(value, dict) and isinstance(doc.get(key), dict) else value
+        merge_contract(doc, app.contract)
         files = {"gojira.yaml": "# Deploy contract written by the stack installer: the image is published upstream;\n"
                                 "# this repo holds what the deploy needs. Change the stack file, not this file.\n"
                                 + yaml.safe_dump(doc, sort_keys=False)}

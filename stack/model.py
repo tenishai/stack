@@ -132,7 +132,8 @@ class App(BaseModel):
     # from the clone under --repos; `deploy_repo` (org/name) is created if
     # missing, given a gojira.yaml naming `image`, and connected in its place.
     # `contract` keys are merged last into that gojira.yaml (env, identity,
-    # ...): the install's facts, which the upstream's contract cannot know.
+    # ...): the install's facts, which the upstream's contract cannot know. A
+    # key set to null removes the upstream's key (steps.merge_contract).
     image: str = ""
     deploy_repo: str = Field(default="", pattern=r"^$|^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
     contract: dict = {}

@@ -19,6 +19,7 @@ import yaml
 
 from stack.clients import ToolError
 from stack.model import Stack
+from stack.steps import merge_contract
 
 TOKENS = ("org", "project", "region", "cluster")
 # Tokens a `template:` file may also carry; the installer fills them when it
@@ -86,9 +87,9 @@ def env_values(stack: Stack, values: dict[str, str], github, repo_root: Path | N
         doc = (yaml.safe_load(text) or {}) if text else {}
         if not isinstance(doc, dict):
             doc = {}
-        identity = {**(doc.get("identity") or {}), **(app.contract.get("identity") or {})}
-        roles.update(identity.get("gcp_roles") or [])
-        cluster_roles.update(app.contract.get("cluster_roles", doc.get("cluster_roles")) or [])
+        merge_contract(doc, app.contract)   # the way the deploy repo's gojira.yaml is written
+        roles.update((doc.get("identity") or {}).get("gcp_roles") or [])
+        cluster_roles.update(doc.get("cluster_roles") or [])
     envs: dict[str, str] = {}
     for app in stack.apps:
         envs.setdefault(app.environment, stack.cluster.name)

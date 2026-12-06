@@ -722,3 +722,39 @@ def test_a_template_naming_the_app_without_an_env_file_stops_with_the_reason(hom
     (home / "kobo.tmpl").write_text('github_org: "{org}"\n')
     with pytest.raises(ToolError, match=r"needs values for \{org\}"):
         _run(home, stack, merge_setup_prs=True)
+
+
+def test_a_null_contract_key_removes_the_upstreams_key(home):
+    """`data_mount: null` in the stack file must not reach the deploy repo as
+    `data_mount: null`: Gojira's render of the contract leaves an absent key
+    out, so a null written here differs from Gojira's copy and every later
+    Install press opens one more setup PR (the prod room, 2026-12-03). Null
+    drops the key; inside a mapping it drops that entry and keeps the rest."""
+    _upstream(home)
+    up = home / "repos" / "cabal"
+    up.joinpath("gojira.yaml").write_text(
+        up.joinpath("gojira.yaml").read_text()
+        + "data_mount: {pvc: cabal-data, path: /data, fs_group: 999}\nhealth: /healthz\n"
+    )
+    stack = _stack(home, [{
+        "name": "cabal", "repo": "tenishai/cabal", "image": "r/x:1", "deploy_repo": "acme/d",
+        "contract": {"data_mount": None, "health": None, "env": {"LOG": None, "KOBO_ROLE": "api"},
+                     "identity": {"gsa": None}},
+    }])
+    github = FakeGitHub()
+    _run(home, stack, github=github, merge_setup_prs=True)
+    text = github.repos["acme/d"]["gojira.yaml"]
+    assert "null" not in text
+    doc = yaml.safe_load(text)
+    assert "data_mount" not in doc and "health" not in doc
+    assert doc["env"] == {"VERTEX_PROJECT": "upstream-proj", "KOBO_ROLE": "api"}   # LOG dropped, the rest kept
+    assert doc["identity"] == {"gcp_roles": ["roles/x"]}
+    assert doc["secrets_from"] == ["cabal-secrets"]                                  # untouched
+
+
+def test_merge_contract_alone():
+    from stack.steps import merge_contract
+
+    doc = {"a": 1, "m": {"x": 1, "y": 2}, "gone": True}
+    merge_contract(doc, {"gone": None, "m": {"y": None, "z": 3}, "new": {"k": None, "v": 1}, "missing": None})
+    assert doc == {"a": 1, "m": {"x": 1, "z": 3}, "new": {"v": 1}}
