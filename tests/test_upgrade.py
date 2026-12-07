@@ -109,7 +109,7 @@ def test_pr_gate_opens_a_pr_and_provisions_after_merge(tmp_path):
     stack = _stack(tmp_path, [{"name": "kobo", "repo": "up/kobo", "deploy_repo": "org/kobo-deploy",
                                "image": "reg.example/apps/kobo:v2"}], upgrade_gate="pr")
     github = FakeGitHub(repos={"org/kobo-deploy": {"gojira.yaml": GOJIRA_YAML}})
-    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")], upgrade=False)   # before gojira#178
     kubectl = FakeKubectl(images={"kobo": f"reg.example/apps/kobo@{NEW_DIGEST}"})
     crane = FakeCrane(digests={"reg.example/apps/kobo:v2": NEW_DIGEST})
     inst, report, lines = _upgrade(tmp_path, stack, gojira=gojira, github=github, kubectl=kubectl, crane=crane)
@@ -126,7 +126,7 @@ def test_pr_gate_with_merge_pins_merges_its_own_pr(tmp_path):
                                "image": f"reg.example/apps/kobo@{NEW_DIGEST}"}])
     github = FakeGitHub(repos={"org/kobo-deploy": {"gojira.yaml": GOJIRA_YAML}})
     github.open_pr_state = "open"
-    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")], upgrade=False)   # before gojira#178
     kubectl = FakeKubectl(images={"kobo": f"reg.example/apps/kobo@{NEW_DIGEST}"})
     crane = FakeCrane(digests={f"reg.example/apps/kobo@{NEW_DIGEST}": NEW_DIGEST})
     inst, report, lines = _upgrade(tmp_path, stack, gojira=gojira, github=github, kubectl=kubectl,
@@ -141,7 +141,7 @@ def test_push_gate_pushes_directly(tmp_path):
     stack = _stack(tmp_path, [{"name": "kobo", "repo": "up/kobo", "deploy_repo": "org/kobo-deploy",
                                "image": "reg.example/apps/kobo:v2"}], upgrade_gate="push")
     github = FakeGitHub(repos={"org/kobo-deploy": {"gojira.yaml": GOJIRA_YAML}})
-    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")], upgrade=False)   # before gojira#178
     kubectl = FakeKubectl(images={"kobo": f"reg.example/apps/kobo@{NEW_DIGEST}"})
     crane = FakeCrane(digests={"reg.example/apps/kobo:v2": NEW_DIGEST})
     inst, report, lines = _upgrade(tmp_path, stack, gojira=gojira, github=github, kubectl=kubectl, crane=crane)
@@ -198,7 +198,7 @@ def test_a_closed_pin_pr_stops_the_upgrade(tmp_path):
                                "image": "reg.example/apps/kobo:v2"}], upgrade_gate="pr")
     github = FakeGitHub(repos={"org/kobo-deploy": {"gojira.yaml": GOJIRA_YAML}})
     github.open_pr_state = "closed"
-    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")], upgrade=False)   # before gojira#178
     kubectl = FakeKubectl(images={"kobo": f"reg.example/apps/kobo@{NEW_DIGEST}"})
     crane = FakeCrane(digests={"reg.example/apps/kobo:v2": NEW_DIGEST})
 
@@ -236,7 +236,7 @@ def test_a_failed_post_provision_run_stops_fast(tmp_path):
     github.runs["org/kobo-deploy"] = ("completed", "failure")   # the pin push's contract check
     kubectl = FakeKubectl(images={"kobo": f"reg.example/apps/kobo@{OLD_DIGEST}"})
     crane = FakeCrane(digests={"reg.example/apps/kobo:v2": NEW_DIGEST})
-    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")], upgrade=False)   # before gojira#178
     state = {"n": 0}
     def _poll(ns, name):
         state["n"] += 1

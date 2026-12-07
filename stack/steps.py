@@ -63,6 +63,7 @@ from stack.clients import (
     GojiraClient,
     KubectlClient,
     ToolError,
+    UpgradeUnsupported,
     merge_refused,
 )
 from stack.model import App, Source, Stack
@@ -710,27 +711,53 @@ class Installer:
             pvc = (doc["data_mount"] or {}).get("pvc", "?")
             raise ToolError(f"{app.name}: carries data_mount (pvc {pvc}) — back it up first, "
                             "then rerun with --yes")
+        row = next((r for r in self.c.gojira.apps() if r.name == app.name), None)
+        if row is None:
+            raise ToolError(f"{app.name}: not connected on this Gojira; run `stack install` first")
+        # One call to Gojira (gojira#178, from v1.5.0): it copies the image into
+        # its registry, writes the pin into the deploy repo as itself, applies,
+        # waits for the roll and records who pressed. No pin pull request, no
+        # Actions run, no pin to commit by hand. The receipt below is still
+        # read from the cluster: the deployment on the digest, every pod ready.
+        repo, tag, _ = ref_parts(app.image)
+        ref = f"{repo}:{tag}@{desired}" if tag else f"{repo}@{desired}"
+        try:
+            row = self.c.gojira.upgrade(row.id, ref)
+        except UpgradeUnsupported:
+            self.report.note(f"{app.name}: this Gojira is older than v1.5.0; landing the pin from here",
+                             self.o.say)
+            self._upgrade_by_pin(app, row, text, current, desired)
+        else:
+            if row.status == AWAITING_PR:
+                self.o.say(f"  {app.name}: {app.deploy_repo}'s rules refused Gojira's push; its pull request "
+                           f"{row.setup_pr_url} deploys {tag or desired[:19]} when merged")
+                self.report.waited_on.append(row.setup_pr_url)
+                row = self.settle_setup_pr(app, row)
+            self.report.note(f"{app.name}: Gojira copied, pinned and applied {tag or desired[:19]} "
+                             f"(one commit on {app.deploy_repo}, no run)", self.o.say)
+        self.wait_rolled(app, desired)
+        self.report.note(f"{app.name}: upgraded {current[:19] + '…' if current else '(unpinned)'}"
+                         f" -> {desired[:19]}…", self.o.say)
+
+    def _upgrade_by_pin(self, app: App, row: AppRow, text: str, current: str, desired: str) -> None:
+        """The way before gojira#178: the pin lands from here by the file's
+        gate, the pin push's contract-check failure is let finish, provision
+        regenerates, the setup PR settles."""
         self.land_pin(app, text, current, desired)
         # The pin's own push CI completes first — it fails the contract check
         # by design (finding #20's guard: the workflow still carries the old
         # contract sha). Let it finish so the next run wait_rolled watches is
         # the provision's own deploy, whatever its outcome here.
         self.wait_run(app)
-        row = next((r for r in self.c.gojira.apps() if r.name == app.name), None)
-        if row is None:
-            raise ToolError(f"{app.name}: not connected on this Gojira; run `stack install` first")
         self.c.gojira.provision(row.id)
         row = self.wait_provisioned(self.c.gojira.app(row.id))
         row = self.settle_setup_pr(app, row)
         if row.status == FAILED:
             raise ToolError(f"{app.name}: provision failed; see {self.app_page(row)}")
-        # The mark is taken here, after settle_setup_pr: the pin's own
+        # The mark wait_rolled takes is after settle_setup_pr: the pin's own
         # contract-check failure (expected) completed before the provision, so
         # it is the mark and the watch's `saw_running` is what tells the
         # merge's run that fails after it from that expected one.
-        self.wait_rolled(app, desired)
-        self.report.note(f"{app.name}: upgraded {current[:19] + '…' if current else '(unpinned)'}"
-                         f" -> {desired[:19]}…", self.o.say)
 
     def ensure_mirrored(self, app: App) -> str:
         """The digest of the stack file's `image:`, copied in from

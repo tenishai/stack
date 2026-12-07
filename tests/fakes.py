@@ -7,7 +7,10 @@ from stack.clients import AppRow, ToolError, pods_summary
 
 class FakeGojira:
     def __init__(self, apps: list[AppRow] | None = None, clusters: list[dict] | None = None,
-                 version: str = "v1.3.1"):
+                 version: str = "v1.3.1", upgrade: bool = True):
+        # upgrade=False: a Gojira before gojira#178, with no image upgrade route
+        self.upgrade_supported = upgrade
+        self.upgrade_error: ToolError | None = None
         self.connected: dict[str, str] = {}   # app name -> repo it was connected with
         self._apps = {a.id: a for a in (apps or [])}
         self._clusters = clusters or []
@@ -59,6 +62,16 @@ class FakeGojira:
     def sync(self, app_id):
         self.calls.append(f"sync:{app_id}")
         self._apps[app_id].status = self.sync_outcome.get(app_id, "active")
+        return self._apps[app_id]
+
+    def upgrade(self, app_id, image):
+        self.calls.append(f"upgrade:{app_id}:{image}")
+        if not self.upgrade_supported:
+            from stack.clients import UpgradeUnsupported
+            raise UpgradeUnsupported("no image upgrade route")
+        if self.upgrade_error is not None:
+            raise self.upgrade_error
+        self._apps[app_id].status = "active"
         return self._apps[app_id]
 
 

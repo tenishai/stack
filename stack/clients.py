@@ -93,8 +93,14 @@ class GojiraClient(Protocol):
                 auto_merge: bool) -> AppRow: ...
     def provision(self, app_id: int) -> None: ...
     def sync(self, app_id: int) -> AppRow: ...
+    def upgrade(self, app_id: int, image: str) -> AppRow: ...
     def api_token(self) -> str: ...
     def health(self) -> dict: ...
+
+
+class UpgradeUnsupported(ToolError):
+    """This Gojira has no `POST /api/v1/apps/{id}/image` (before gojira#178):
+    the upgrade lands the pin itself, the old way."""
 
 
 class HttpGojira:
@@ -180,6 +186,22 @@ class HttpGojira:
         r = self._http.post(f"/api/v1/apps/{app_id}/sync")
         if r.status_code >= 400:
             raise ToolError(f"sync {app_id}: {r.status_code} {r.text[:200]}")
+        return self.app(app_id)
+
+    def upgrade(self, app_id: int, image: str) -> AppRow:
+        """One call (gojira#178): Gojira copies the image into its registry,
+        writes the pin into the deploy repo as itself, applies, waits for the
+        roll and records the press. A route-less 404 is an older Gojira; a
+        404 with Gojira's own `error` is the app missing."""
+        r = self._http.post(f"/api/v1/apps/{app_id}/image", json={"image": image})
+        if r.status_code == 404 and "error" not in (r.json() if r.headers.get("content-type", "").startswith("application/json") else {}):
+            raise UpgradeUnsupported(f"Gojira at {self.url} has no image upgrade route (before v1.5.0)")
+        if r.status_code >= 400:
+            try:
+                why = r.json().get("error") or r.text[:300]
+            except ValueError:
+                why = r.text[:300]
+            raise ToolError(f"upgrade {app_id}: Gojira refused: {why}")
         return self.app(app_id)
 
 
