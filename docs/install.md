@@ -1,6 +1,7 @@
 # Installing the stack
 
-From an empty Google Cloud project to a room that makes agents, in order. Every
+From an empty Google Cloud project to a room that makes agents, in order. (A
+room is one kobo install, set up for one organisation.) Every
 step says what it needs from you and what it leaves behind. Most of it is one
 command; the pauses are where only you can act (a GitHub App, an approval).
 The file you drive it with is [examples/stack.yaml](../examples/stack.yaml):
@@ -154,9 +155,24 @@ nothing). Two pauses are yours:
 
 `http://localhost:8090`. Create an agent: the room writes its repo in your org,
 Gojira deploys it, and it answers in the room's chat. That is the acceptance.
-The room has no sign-in proxy in this shape (`iap_audience` is empty), so it is
-reachable only through your port-forward; Gojira's install guide shows how to
-put a front door with Identity-Aware Proxy on a service when you want one.
+
+## Who may reach the room
+
+Nobody but you, in this shape. The room has no hostname: it is a ClusterIP
+Service, reached only through the port-forward the Open button holds, and the
+kubectl credential that opens the forward is the lock. The template says the
+open room is on purpose (`allow_unauthenticated: true`; without it kobo refuses
+to boot a room with no sign-in), and the Check page says the same in words on
+the `kobo: sign-in` row. The Google account you installed as is written in as
+the room's first operator; it means nothing while the room is open and becomes
+the one who may administer it the day it signs people in.
+
+Give the room a sign-in before you give it a hostname. kobo signs people in
+itself with an OpenID provider (`sign_in:` in its config; kobo's
+docs/operating.md has the setup) or trusts an identity proxy in front of it
+(`iap_audience`; Gojira's install guide shows a front door with Identity-Aware
+Proxy). Either way, drop `allow_unauthenticated` from the template, keep an
+operator named, and press Install on kobo.
 
 ## Upgrading
 

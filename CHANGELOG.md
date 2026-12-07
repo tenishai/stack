@@ -6,6 +6,21 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **The open room says so, and knows its operator** (stack#41, first two pieces).
+  The kobo template said `allow_unauthenticated: true` and nothing on the page
+  did. A `kobo: sign-in` row on the Check page now reads the template and says
+  in words how the room will treat the people who reach it: open on purpose
+  behind your port-forward (ok, with what to do before it gets a hostname),
+  signed in with a named provider or behind a proxy (ok), signed in with nobody
+  to administer it (warn, kobo's own boot ERROR), or a template kobo would
+  refuse to boot (fail, before the crashloop). The template names a fifth
+  value, `{operator}`: the Google account the profile runs as, written in as
+  the room's first operator so the day it signs people in there is one.
+  `docs/install.md` gains "Who may reach the room" and defines a room where the
+  word first appears.
+
 ### Fixed
 
 - **A contract key set to null removes the upstream's key.** The installer wrote

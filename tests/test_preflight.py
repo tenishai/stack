@@ -136,6 +136,49 @@ apps:
     assert not any(c.what.startswith("kobo: Gojira") for c in checks)
 
 
+def test_sign_in_is_a_row_that_says_how_the_room_treats_people(tmp_path):
+    """stack#41: the installer wrote `allow_unauthenticated: true` and nothing on
+    the page said so. The row says it in words: open on purpose behind the
+    port-forward (ok), signed in (ok), signed in with no operator (warn), or a
+    template kobo would refuse to boot (fail)."""
+    from stack.preflight import check_sign_in
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "acme/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+  - {name: litellm, repo: o/litellm, image: r/litellm:v1, deploy_repo: "acme/infra-litellm-deploy",
+     configmaps: {litellm-config: {config.yaml: "template:litellm.tmpl"}}}
+""")
+    target.values = {"org": "acme", "project": "acme-agents", "region": "us-central1",
+                     "cluster": "gojira-sandbox", "operator": "me@example.com"}
+    (tmp_path / "litellm.tmpl").write_text("model_list: []\n")      # no sign-in setting: no row
+    (tmp_path / "kobo.tmpl").write_text('iap_audience: ""\nallow_unauthenticated: true\noperators: ["{operator}"]\n')
+    rows = check_sign_in(stack, target)
+    assert [r.what for r in rows] == ["kobo: sign-in"]
+    row = rows[0]
+    assert row.status == "ok" and row.detail.startswith("open on purpose")
+    assert "port-forward" in row.detail and "me@example.com will be its operator" in row.detail
+    assert "give it a sign-in first" in row.detail
+    # kobo refuses to boot a room with no sign-in that does not say it is open on purpose
+    (tmp_path / "kobo.tmpl").write_text('iap_audience: ""\n')
+    row = _by(check_sign_in(stack, target), "kobo: sign-in")
+    assert row.status == "fail" and "refuse to boot" in row.detail and "allow_unauthenticated: true" in row.detail
+    # a signed-in room names its provider and its operators
+    (tmp_path / "kobo.tmpl").write_text('sign_in: {issuer: "https://accounts.google.com", client_id: x}\n'
+                                        'operators: ["{operator}", "ops@example.com"]\n')
+    row = _by(check_sign_in(stack, target), "kobo: sign-in")
+    assert row.status == "ok" and row.detail == ("signs people in with https://accounts.google.com; "
+                                                 "operators: me@example.com, ops@example.com")
+    # a signed-in room with nobody to administer it is kobo's own boot ERROR
+    (tmp_path / "kobo.tmpl").write_text('iap_audience: "/projects/1/global/backendServices/2"\n')
+    row = _by(check_sign_in(stack, target), "kobo: sign-in")
+    assert row.status == "warn" and "behind an identity proxy" in row.detail and "nobody is an operator" in row.detail
+    # the profile not filled in yet: a template that names a token cannot be read, so no row
+    (tmp_path / "kobo.tmpl").write_text('iap_audience: ""\nallow_unauthenticated: true\noperators: ["{operator}"]\n')
+    target.values = {}
+    assert check_sign_in(stack, target) == []
+
+
 def test_the_org_config_repo_an_app_reads_at_boot_is_a_row(tmp_path):
     """Shaz: "there's nothing in the installer that tells me what needs to be
     there". kobo reads <org>/kobo-config at boot and never makes a fresh one when

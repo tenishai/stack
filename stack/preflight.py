@@ -158,6 +158,48 @@ def check_skills(stack: Stack, target: Target, github: GitHubClient) -> list[Che
     return out
 
 
+def check_sign_in(stack: Stack, target: Target) -> list[Check]:
+    """How each app that has a sign-in setting will treat the people who reach it,
+    read from its config template and said in words (stack#41: the installer wrote
+    `allow_unauthenticated: true` and nothing on the page said so). An open room
+    is the right shape for an install with no hostname — the Service is ClusterIP
+    and the kubectl credential that opens the port-forward is the lock — so the row
+    is `ok` and says exactly that, and what to do before the room gets a door. A
+    template that would make kobo refuse to boot (no sign-in, no proxy, and no
+    word that the open room is on purpose) is a `fail` here, not a crashloop
+    later; a signed-in room with nobody to administer it is kobo's own ERROR at
+    boot, a `warn` here."""
+    out = []
+    for app, doc in _template_docs(stack, target):
+        if not any(k in doc for k in ("sign_in", "iap_audience", "allow_unauthenticated")):
+            continue        # not an app with a sign-in setting
+        sign_in: dict = doc["sign_in"] if isinstance(doc.get("sign_in"), dict) else {}
+        issuer, audience = sign_in.get("issuer"), doc.get("iap_audience")
+        operators = [o for o in (doc.get("operators") or []) if isinstance(o, str) and o]
+        what = f"{app}: sign-in"
+        if issuer or audience:
+            how = f"signs people in with {issuer}" if issuer else "behind an identity proxy (iap_audience)"
+            if operators:
+                out.append(Check(what, "ok", f"{how}; operators: {', '.join(operators)}"))
+            else:
+                out.append(Check(what, "warn", f"{how}, but nobody is an operator: {app} logs an ERROR at every "
+                                               f"boot, and nobody may administer the room. Name one in the "
+                                               f"template's operators list"))
+        elif doc.get("allow_unauthenticated") is True:
+            seeded = f"; {', '.join(operators)} will be its operator the day it signs people in" if operators else ""
+            out.append(Check(what, "ok", f"open on purpose: no sign-in and no proxy. The room has no hostname; it "
+                                         f"is reached only through your own port-forward (the Open button), and the "
+                                         f"kubectl credential that opens it is the lock{seeded}. Before you give the "
+                                         f"room a hostname, give it a sign-in first (an OpenID provider, or an "
+                                         f"identity proxy in front) and drop allow_unauthenticated"))
+        else:
+            out.append(Check(what, "fail", f"{app} will refuse to boot: the template sets no sign_in and no "
+                                           f"iap_audience and does not say the open room is on purpose. Add "
+                                           f"`allow_unauthenticated: true` to run it open behind your "
+                                           f"port-forward, or a sign-in"))
+    return out
+
+
 def check_org_repos(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
     """The org config repo an app reads at boot (kobo: <org>/kobo-config). Absent,
     the app makes it on its first run. Present, the app reads it and never makes a
@@ -328,7 +370,7 @@ def _app_pem_in(env_file: Path | None) -> str:
 
 
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
-    out = check_tools(stack, target, which) + check_files(stack, target)
+    out = check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
     try:
         gh = GhCLI(target.env)
         out += check_github(stack, gh)

@@ -38,9 +38,21 @@ agent_endpoint_template: "http://{name}.{name}.svc.cluster.local"
 workdir: /data/work
 db_url: sqlite:////data/kobo.db
 ui_dist: /srv/ui
-iap_audience: ""                     # empty: no sign-in proxy; reach the room through a port-forward
-allow_unauthenticated: true          # says the open room is on purpose; without it kobo logs an ERROR at every boot.
-                                     # Behind a sign-in proxy: set iap_audience and drop this line.
+# Sign-in. This shape has none: the room is a ClusterIP Service with no hostname,
+# reached only through your own port-forward, and the kubectl credential that
+# opens the forward is the lock. kobo refuses to boot a room with no sign-in
+# unless the line below says the open room is on purpose. The Check page says
+# the same in words. Before you give the room a hostname of its own, give it a
+# sign-in first: a `sign_in:` block (an OpenID provider; kobo's docs/operating.md)
+# or `iap_audience` behind an identity proxy, and drop allow_unauthenticated.
+iap_audience: ""
+allow_unauthenticated: true
+# Who may administer the room once it signs people in: the Google account the
+# install ran as, filled from the profile. Dormant while the room is open (every
+# caller is an operator then); kobo logs an ERROR at boot for a signed-in room
+# with no operator, so the first one is seeded now. Add people here or in
+# org.yaml (kobo's bootstrap copies this list there on the first run).
+operators: ["{operator}"]
 # The same GitHub App Gojira uses (install.md step 2): its id and the id of its
 # installation on your org, both read when the Secret is written; and where the
 # Secret kobo-github mounts the key.
