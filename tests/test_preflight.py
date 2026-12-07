@@ -157,7 +157,7 @@ apps:
     assert [r.what for r in rows] == ["kobo: sign-in"]
     row = rows[0]
     assert row.status == "ok" and row.detail.startswith("open on purpose")
-    assert "port-forward" in row.detail and "me@example.com will be its operator" in row.detail
+    assert "the only way in" in row.detail and "me@example.com will be its operator" in row.detail
     assert "give it a sign-in first" in row.detail
     # kobo refuses to boot a room with no sign-in that does not say it is open on purpose
     (tmp_path / "kobo.tmpl").write_text('iap_audience: ""\n')

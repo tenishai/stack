@@ -187,11 +187,12 @@ def check_sign_in(stack: Stack, target: Target) -> list[Check]:
                                                f"template's operators list"))
         elif doc.get("allow_unauthenticated") is True:
             seeded = f"; {', '.join(operators)} will be its operator the day it signs people in" if operators else ""
-            out.append(Check(what, "ok", f"open on purpose: no sign-in and no proxy. The room has no hostname; it "
-                                         f"is reached only through your own port-forward (the Open button), and the "
-                                         f"kubectl credential that opens it is the lock{seeded}. Before you give the "
-                                         f"room a hostname, give it a sign-in first (an OpenID provider, or an "
-                                         f"identity proxy in front) and drop allow_unauthenticated"))
+            out.append(Check(what, "ok", f"open on purpose: this room has no public address and no sign-in. The Open "
+                                         f"button's port-forward is the only way in, and only someone who can run "
+                                         f"kubectl against this cluster can open it; whoever does is treated as an "
+                                         f"operator{seeded}. Before you give the room a public address, give it a "
+                                         f"sign-in first (an OpenID provider, or an identity proxy in front) and drop "
+                                         f"allow_unauthenticated"))
         else:
             out.append(Check(what, "fail", f"{app} will refuse to boot: the template sets no sign_in and no "
                                            f"iap_audience and does not say the open room is on purpose. Add "

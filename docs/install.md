@@ -158,16 +158,17 @@ Gojira deploys it, and it answers in the room's chat. That is the acceptance.
 
 ## Who may reach the room
 
-Nobody but you, in this shape. The room has no hostname: it is a ClusterIP
-Service, reached only through the port-forward the Open button holds, and the
-kubectl credential that opens the forward is the lock. The template says the
-open room is on purpose (`allow_unauthenticated: true`; without it kobo refuses
-to boot a room with no sign-in), and the Check page says the same in words on
-the `kobo: sign-in` row. The Google account you installed as is written in as
-the room's first operator; it means nothing while the room is open and becomes
-the one who may administer it the day it signs people in.
+Nobody but you, in this shape. The room has no public address and no sign-in:
+the Open button's port-forward is the only way in, and only someone who can run
+kubectl against your cluster can open it. Whoever does is treated as an
+operator. The template says this open room is on purpose
+(`allow_unauthenticated: true`; without it kobo refuses to boot a room with no
+sign-in), and the page says the same in words under kobo's row. The Google
+account you installed as is written in as the room's first operator; it means
+nothing while the room is open and becomes the one who may administer it the
+day it signs people in.
 
-Give the room a sign-in before you give it a hostname. kobo signs people in
+Give the room a sign-in before you give it a public address. kobo signs people in
 itself with an OpenID provider (`sign_in:` in its config; kobo's
 docs/operating.md has the setup) or trusts an identity proxy in front of it
 (`iap_audience`; Gojira's install guide shows a front door with Identity-Aware
