@@ -19,6 +19,11 @@ def test_a_profile_pins_the_environment_and_expands_its_paths(tmp_path, monkeypa
     # nothing pinned when nothing is set: the operator's defaults apply
     assert Profile(name="dev", stack_file="x.yaml").env() == {}
     assert Profile(name="dev", stack_file="x.yaml").target().repos is None
+    # the Google account is also the fifth value a template may name, {operator};
+    # the four are what "complete" means, with or without it
+    assert t.values == {"operator": "me@example.com"} and not p.values_complete()
+    four = Profile(name="q", stack_file="x.yaml", org="o", gcp_project="p", region="r", cluster="c")
+    assert four.values_complete() and "operator" not in four.values()
 
 
 def test_the_file_round_trips_and_put_replaces_by_name(tmp_path):

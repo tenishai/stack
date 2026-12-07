@@ -1,8 +1,9 @@
 # stack
 
 Install the tenish stack on Google Cloud: from an empty project, through
-[Gojira](https://github.com/tenishai/gojira), to a room that makes agents. One
-page, one file, and the merges stay with a person.
+[Gojira](https://github.com/tenishai/gojira), to a room that makes agents (a
+room is one kobo install, set up for one organisation). One page, one file,
+and the merges stay with a person.
 
 ## Quickstart
 

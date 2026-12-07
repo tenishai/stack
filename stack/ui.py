@@ -504,7 +504,21 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # The stack file's tokens have no values yet and the card below asks for
         # them: that is the page's first step, not an error to show in red.
         needs_four = show_values and "needs values for" in error
+        # How each app with a sign-in setting treats the people who reach it,
+        # on the page itself and not only in a check run's lines (stack#41:
+        # the open room was written silently). Read from the template, no
+        # network; nothing to say when the four are not set yet.
+        sign_in: dict[str, tuple[str, _preflight.Check]] = {}
+        if stack is not None:
+            try:
+                for c in _preflight.check_sign_in(stack, profile.target()):
+                    word = {"ok": "open" if c.detail.startswith("open on purpose") else "signed in",
+                            "warn": "no operator", "fail": "will not boot"}.get(c.status, c.status)
+                    sign_in[c.what.split(":")[0]] = (word, c)
+            except Exception:
+                sign_in = {}
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
+                    sign_in=sign_in,
                     runs=list(reversed(runs)), last_check=last_check, check_level=level_of(last_check),
                     busy=runner.active(), gojira_state=gojira_state, gojira_version=gojira_version,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,

@@ -22,11 +22,16 @@ from stack.model import Stack
 from stack.steps import merge_contract
 
 TOKENS = ("org", "project", "region", "cluster")
+# A fifth value the profile holds without being asked: the Google account the
+# install runs as. A config template may name it as `{operator}` — kobo's
+# template does, so the person who installed the room is its first operator
+# the day it gets a sign-in (kobo refuses a signed-in room with no operator).
+OPERATOR = "operator"
 # Tokens a `template:` file may also carry; the installer fills them when it
 # writes the Secret (the App's id and installation id come from the env file
 # and GitHub, the token from Gojira). A stack file never carries them.
 LATE_TOKENS = ("gojira_token", "app_id", "installation_id", "app_pem")
-_TOKEN = re.compile(r"\{(" + "|".join(TOKENS + LATE_TOKENS) + r")\}")
+_TOKEN = re.compile(r"\{(" + "|".join(TOKENS + (OPERATOR,) + LATE_TOKENS) + r")\}")
 
 
 def fill(text: str, values: dict[str, str], *, allow: tuple[str, ...] = LATE_TOKENS) -> str:
@@ -47,8 +52,11 @@ def fill(text: str, values: dict[str, str], *, allow: tuple[str, ...] = LATE_TOK
 
     out = _TOKEN.sub(sub, text)
     if missing:
-        order = TOKENS + LATE_TOKENS
+        order = TOKENS + (OPERATOR,) + LATE_TOKENS
         missing.sort(key=order.index)
+        if missing == [OPERATOR]:
+            raise ValueError("needs a value for {operator}: pick the Google account on the profile (it becomes "
+                             "kobo's first operator), or pass --set operator=<email>")
         raise ValueError("needs values for " + ", ".join("{" + m + "}" for m in missing)
                          + ": set org, project, region and cluster on the profile, or pass --set <name>=<value>")
     return out

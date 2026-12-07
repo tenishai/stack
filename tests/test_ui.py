@@ -78,6 +78,28 @@ def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
     assert "nope.yaml" in site.get("/p/broken").text
 
 
+def test_the_page_itself_says_how_the_room_treats_people(site, tmp_path):
+    """stack#41: the sentence was in a check run's 44 lines and nowhere on the
+    page (Shaz's screenshot, 2026-12-07). It sits under the app's row."""
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\niap_audience: ""\nallow_unauthenticated: true\n'
+                                         'operators: ["{operator}"]\n')
+    (tmp_path / "stack.yaml").write_text("""cluster: {name: "{cluster}", gcp_project: "{project}", location: "{region}"}
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "{org}/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+""")
+    _add(site, name="room", stack_file=str(tmp_path / "stack.yaml"))
+    page = site.get("/p/room").text
+    assert "sign-in" not in page            # the four are not set: nothing to read yet
+    # the four are saved on the profile first; the env-file half of that press is another test's
+    site.post("/p/room/values", data={"org": "acme", "gcp_project": "acme-agents", "region": "us-central1",
+                                      "cluster": "gojira-sandbox"}, follow_redirects=False)
+    page = site.get("/p/room").text
+    assert "sign-in: open" in page and "open on purpose" in page
+    assert "me@example.com will be its operator the day it signs people in" in page
+    assert page.index('class="app">kobo') < page.index("sign-in: open")   # under the app's own row
+
+
 def test_the_run_page_says_what_the_run_is_waiting_on_while_it_waits(tmp_path):
     """The stranger watched ten lines for minutes: "nothing changes, I don't know
     if it's doing anything or stuck". A run tells the page what it waits on

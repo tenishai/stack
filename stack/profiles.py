@@ -58,12 +58,15 @@ class Profile(BaseModel):
         return out
 
     def values(self) -> dict[str, str]:
-        """The four, by token name, only those set."""
-        pairs = (("org", self.org), ("project", self.gcp_project), ("region", self.region), ("cluster", self.cluster))
+        """The four, by token name, only those set — and `operator`, the Google
+        account this profile runs as, for a template that names `{operator}`
+        (stack.site.OPERATOR: the installer is the room's first operator)."""
+        pairs = (("org", self.org), ("project", self.gcp_project), ("region", self.region),
+                 ("cluster", self.cluster), ("operator", self.cloud_account))
         return {k: v.strip() for k, v in pairs if v.strip()}
 
     def values_complete(self) -> bool:
-        return len(self.values()) == 4
+        return all(k in self.values() for k in ("org", "project", "region", "cluster"))
 
     def target(self) -> Target:
         return Target(
