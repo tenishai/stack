@@ -8,6 +8,14 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **An upgrade is one call to Gojira.** `stack upgrade` and the page's
+  "Upgrade to" ask Gojira (`POST /api/v1/apps/{id}/image`, gojira#178, v1.5.0
+  and later) and Gojira copies the image into its registry, writes the pin
+  into the deploy repo as itself, applies, waits for the roll and records who
+  pressed: no pin pull request, no Actions run, no pin line for a person to
+  commit afterwards. The run still reads its receipt off the cluster (the
+  deployment on the digest, every pod ready). An older Gojira without the
+  route gets the pin landed from here as before, and says so.
 - **The open room says so, and knows its operator** (stack#41, first two pieces).
   The kobo template said `allow_unauthenticated: true` and nothing on the page
   did. A `kobo: sign-in` row on the Check page now reads the template and says

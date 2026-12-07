@@ -179,7 +179,9 @@ operator named, and press Install on kobo.
 
 A new release of an app is a new `image:` line. `stack upgrade stack.yaml <app>`
 or the UI's release picker (it reads `source_image:`) rewrites the line, copies
-the image, and waits until the pods run the new digest. See the README.
+the image, asks Gojira for the upgrade in one call (Gojira writes the pin into
+the deploy repo itself, applies and records who pressed; nothing of yours runs
+in GitHub Actions), and waits until the pods run the new digest. See the README.
 
 ## Removing it
 

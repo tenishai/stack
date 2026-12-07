@@ -336,6 +336,9 @@ class _NoGojira(GojiraClient):
     def sync(self, app_id: int) -> AppRow:
         raise ToolError(f"no app {app_id}")
 
+    def upgrade(self, app_id: int, image: str) -> AppRow:
+        raise ToolError("no Gojira on this cluster")
+
     def api_token(self) -> str:
         raise ToolError("no Gojira on this cluster")
 

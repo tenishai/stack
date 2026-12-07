@@ -133,10 +133,14 @@ A base file may not share a name with one of the upstream's own.
 install (tenishai/stack#12). Bump the tag in the stack file and run it: for
 each image app whose deploy repo pins a different digest, the run copies the
 image from `source_image:` into the install registry when it isn't there yet
-(crane, no docker daemon), lands the one-line digest pin on the deploy repo,
-presses provision, lets the regenerated setup PR settle, and is done only when
-the deployment runs the new digest with every pod ready — the receipt, not a
-green run. An app already at its digest says so and is skipped.
+(crane, no docker daemon), then asks Gojira for the upgrade in one call
+(`POST /api/v1/apps/{id}/image`, gojira#178, Gojira v1.5.0 and later): Gojira
+copies the image into its own registry, writes the pin into the deploy repo as
+itself (one commit, no pull request, no Actions run), applies, waits for the
+roll and records who pressed. The run is done only when the deployment runs
+the new digest with every pod ready — the receipt, not a green run. An app
+already at its digest says so and is skipped. On a Gojira older than v1.5.0
+the run lands the pin itself, as below.
 
 ```yaml
   - name: kobo
@@ -146,9 +150,9 @@ green run. An app already at its digest says so and is skipped.
     deploy_repo: acme/infra-kobo-deploy
 ```
 
-How the pin lands is the file's `upgrade_gate`: `pr` (the default) opens a
-pull request and waits for a person's merge — the review; `push` lands it
-directly, and your running the command is the gate. An app that carries a
+On an older Gojira, how the pin lands is the file's `upgrade_gate`: `pr` (the
+default) opens a pull request and waits for a person's merge — the review;
+`push` lands it directly, and your running the command is the gate. An app that carries a
 `data_mount` is refused without `--yes`: back up the PVC first. The pin
 push's own CI run fails the contract check by design (the workflow still
 carries the old contract sha); the provision that follows regenerates it.
