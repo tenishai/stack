@@ -175,6 +175,9 @@
             {% elif a.deploy_repo %}<span class="note" title="Set source_image: in the stack file to pick releases here">pinned in stack file</span>
             {% else %}<span class="note">built from {{ a.repo }}</span>{% endif %}</td>
       </tr>
+      {% if a.name in sign_in %}{% set word, row = sign_in[a.name] %}
+      <tr class="signin"><td colspan="4"><span class="badge b-{{ row.status }}">sign-in: {{ word }}</span> <span class="muted">{{ row.detail }}</span></td></tr>
+      {% endif %}
       {% endfor %}
       </tbody>
     </table>
