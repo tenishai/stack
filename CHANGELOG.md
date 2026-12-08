@@ -41,6 +41,9 @@ releases yet; everything is under Unreleased.
   page's `gojira.env` derivation reads the contract the same way.
 ### Changed
 
+- **The example stack file installs Gojira v1.5.0** (was v1.4.0): the Gojira that
+  takes the one-call upgrade above. Install Gojira fetches that tag; a profile made
+  before this keeps its own `gojira.version` until its stack file says otherwise.
 - **The example stack file installs Gojira v1.4.0** (was v1.3.1): the setup PR is
   merged once GitHub has judged it, gateway and agent probes wait 3 seconds, the
   runner knob is `GOJIRA_CI_RUNNER`, and a Mac install no longer reads `-dirty`
