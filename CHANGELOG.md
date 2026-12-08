@@ -6,6 +6,24 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **The stack file stops carrying versions.** `image:` is where the install
+  deploys from, a registry path with no tag; `releases:` (the old `source_image:`
+  still reads) is where versions are published. On a fresh deploy repo, Install
+  resolves the newest version tag at `releases:`, copies it into `image:`'s
+  registry when that is another one (crane, now needed for Install too), and
+  writes the pin into the deploy repo; on a rerun it keeps the pin it finds
+  there, word for word. Before this, an Install press wrote the stack file's pin
+  back over one a press on Gojira's page had moved (prod kobo, 2026-12-08: the
+  file said v0.3.98, the page had just offered v0.3.99). `version: <tag>` pins a
+  release on purpose; a tag on `image:` (the old shape) reads as that and is
+  written as it is. The UI's release picker and `stack upgrade` (`--to TAG`) ask
+  Gojira for the release and no longer rewrite the stack file; the picker leaves
+  out the release the deploy repo pins, read by digest. The Check row for an
+  unpinned app says the pin is the deploy repo's. `examples/stack.yaml` names no
+  versions; a version tag is `v1.2.3` or `1.2.3`, never a bare run of digits.
+
 ### Added
 
 - **The deploy repo says where releases come from.** `deploy_repo_files` writes

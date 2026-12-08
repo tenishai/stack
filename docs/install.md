@@ -177,15 +177,15 @@ operator named, and press Install on kobo.
 
 ## Upgrading
 
-A new release of an app is a new `image:` line. `stack upgrade stack.yaml <app>`
-or the UI's release picker (it reads `source_image:`) rewrites the line, copies
-the image, asks Gojira for the upgrade in one call (Gojira writes the pin into
-the deploy repo itself, applies and records who pressed; nothing of yours runs
-in GitHub Actions), and waits until the pods run the new digest. See the README.
-From Gojira v1.6.0 the same picker is on Gojira's own app page (the deploy repo
-says `releases:`), so a colleague with access to Gojira upgrades an app from there
-with nothing installed; the stack file then wants its `image:` line brought up to
-date by hand or by the next `stack upgrade`, which finds nothing to do.
+Open the app on Gojira's page, pick the release, press *Upgrade to*. Gojira
+copies the image into the install's registry, writes the pin into the deploy
+repo as itself, applies, waits for the roll and records who pressed; nothing of
+yours runs in GitHub Actions and nothing is installed on the laptop. The stack
+file carries no version, so there is nothing in it to bring up to date
+afterwards, and a later Install press keeps the pin the deploy repo has. The
+UI's release picker and `stack upgrade stack.yaml <app> --to <tag>` are the same
+press from this machine. To hold an app at a release on purpose, give it
+`version: <tag>` in the stack file: Install writes that one. See the README.
 
 ## Removing it
 

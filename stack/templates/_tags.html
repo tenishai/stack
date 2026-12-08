@@ -1,8 +1,8 @@
-{# One app's releases at source_image, newest first, the running one left out.
+{# One app's releases at releases:, newest first, the one the deploy repo pins left out.
    Nothing is preselected and the button stays off until a release is picked
    (and the backup gate ticked): the press upgrades, so the pick is a decision. #}
 {% if error %}<span class="err">{{ error }}</span>
-{% elif not tags %}<span class="note">no version tags at {{ app.source_image }}</span>
+{% elif not tags %}<span class="note">no version tags at {{ app.releases }}</span>
 {% else %}
 <form method="post" action="/p/{{ profile.name }}/upgrade-to" class="pick" data-current="{{ current }}"{% if busy %} data-busy="1"{% endif %}>
   <input type="hidden" name="app" value="{{ app.name }}">

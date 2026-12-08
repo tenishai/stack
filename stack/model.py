@@ -34,6 +34,15 @@ DNS_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 SOURCE = re.compile(r"^(file|generate|template|cabal-token|literal):(.+)$|^gojira-token$")
 
 
+def _image_parts(image: str) -> tuple[str, str, str]:
+    """`repo[:tag][@sha256:…]` as (repo, tag, digest), empties allowed."""
+    head, _, digest = image.partition("@")
+    if ":" in head.split("/")[-1]:
+        repo, _, tag = head.rpartition(":")
+        return repo, tag, digest
+    return head, "", digest
+
+
 class Source(BaseModel):
     """One value, by origin. Parsed from the `kind:arg` string in the file."""
 
@@ -137,10 +146,19 @@ class App(BaseModel):
     image: str = ""
     deploy_repo: str = Field(default="", pattern=r"^$|^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
     contract: dict = {}
-    # Where this app's release images are published (stack#12): a repo ref with
-    # no tag (ghcr.io/example/app). `stack upgrade` copies `<source_image>:<tag
-    # of image:>` into the install registry when the digest isn't there yet.
-    source_image: str = ""
+    # Where this app's releases are published: a repo ref with no tag
+    # (ghcr.io/example/app). The stack file carries no version: Install resolves
+    # the newest version tag there (or `version:`), copies it into the install
+    # registry when `image:` is another repo, and writes the pin into the deploy
+    # repo once; from then on the pin is Gojira's (its app page lists the
+    # releases above the running one, `releases:` in the contract, and a press
+    # there upgrades). A later Install press keeps the pin it finds there.
+    # `source_image:` is the old name for this key.
+    releases: str = ""
+    # A release to pin on purpose: a tag at `releases:`. Empty means the newest
+    # version tag there on a fresh deploy repo, and whatever the deploy repo
+    # pins on a rerun. A tag on `image:` (the old shape) reads as this.
+    version: str = ""
     # Files of the install's own (relative to the stack file) that go into the
     # deploy repo's k8s/base beside the upstream's, listed in its kustomization
     # so Gojira keeps them: an ExternalSecret naming this install's vault path,
@@ -152,6 +170,14 @@ class App(BaseModel):
     # of the app's Service (named after the app), reached through a port-forward
     # the page or the printed command opens. "8090:80" is http://localhost:8090.
     door: str = Field(default="", pattern=r"^$|^\d{1,5}:\d{1,5}$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_names(cls, data):
+        if isinstance(data, dict) and data.get("source_image") and not data.get("releases"):
+            data = {**data, "releases": data["source_image"]}
+            data.pop("source_image")
+        return data
 
     @field_validator("configmaps", "secrets", mode="before")
     @classmethod
@@ -169,18 +195,45 @@ class App(BaseModel):
             raise ValueError(f"{self.name}: deploy_repo needs image: (the published image the deploy repo names)")
         if self.contract and not self.deploy_repo:
             raise ValueError(f"{self.name}: contract: is for a deploy_repo the installer writes; edit {self.repo}'s gojira.yaml instead")
-        if self.source_image and not self.deploy_repo:
-            raise ValueError(f"{self.name}: source_image: is for an image app (set image: and deploy_repo:)")
+        if self.releases and not self.deploy_repo:
+            raise ValueError(f"{self.name}: releases: is for an image app (set image: and deploy_repo:)")
+        if self.version and not self.releases:
+            raise ValueError(f"{self.name}: version: is a tag at releases:, and the app names no releases:")
         if self.base_files and not self.deploy_repo:
             raise ValueError(f"{self.name}: base_files: go into a deploy_repo the installer writes; "
                              f"add them to {self.repo}'s k8s/base instead")
         names = [Path(f).name for f in self.base_files]
         if len(names) != len(set(names)):
             raise ValueError(f"{self.name}: base_files: two files share a name: {names}")
-        if self.source_image and ("@" in self.source_image or ":" in self.source_image.split("/")[-1]):
-            raise ValueError(f"{self.name}: source_image: is a repo ref with no tag or digest; "
-                             "the tag comes from image:")
+        if self.releases and ("@" in self.releases or ":" in self.releases.split("/")[-1]):
+            raise ValueError(f"{self.name}: releases: is a repo ref with no tag or digest; "
+                             "pin a release with version:")
+        # the old shape, a tag on image:, is a pin on purpose: it reads as version:
+        _, tag, digest = _image_parts(self.image)
+        if tag and not self.version:
+            self.version = tag
+        if self.deploy_repo and not self.releases and not tag and not digest:
+            raise ValueError(f"{self.name}: image: {self.image} has no tag and the app names no releases: "
+                             "to resolve one from")
         return self
+
+    @property
+    def source_image(self) -> str:
+        """The old name of `releases:`."""
+        return self.releases
+
+    @property
+    def pinned(self) -> bool:
+        """The stack file says which release: `version:`, or a tag or digest on
+        `image:`. Unpinned, the deploy repo's own pin is the one that counts."""
+        _, _, digest = _image_parts(self.image)
+        return bool(self.version or digest)
+
+    @property
+    def carries_version(self) -> bool:
+        """`image:` itself carries a tag or digest (the shape before releases:)."""
+        _, tag, digest = _image_parts(self.image)
+        return bool(tag or digest)
 
     @property
     def connected_repo(self) -> str:

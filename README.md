@@ -102,7 +102,8 @@ installer to write and connect:
 ```yaml
   - name: cabal
     repo: tenishai/cabal                       # the upstream: its k8s/base travels
-    image: us-central1-docker.pkg.dev/tenish/images/cabal:0.3.2
+    image: us-central1-docker.pkg.dev/acme-prod/agent-images/cabal   # where the install deploys from: no version
+    releases: ghcr.io/tenishai/cabal           # where versions are published
     deploy_repo: acme/cabal-deploy             # created if missing; gojira.yaml + k8s/base, nothing else
     contract:                                  # merged last into that gojira.yaml: the install's facts
       env: { VERTEX_PROJECT: acme-prod }
@@ -115,6 +116,15 @@ is built, and the platform's architecture is the install's. The deploy repo is
 pushed directly (it exists for exactly this content); a rerun with identical
 content pushes nothing. Your deploy identities must be able to read the image's
 registry; a private Artifact Registry wants `roles/artifactregistry.reader`.
+
+The stack file carries no versions. On a fresh deploy repo, Install resolves the
+newest version tag at `releases:`, copies that image into `image:`'s registry
+when it is another one (crane), and writes the pin — `image: <repo>:<tag>@<digest>`
+— into the deploy repo's gojira.yaml. From then on the pin is the deploy repo's:
+Gojira's app page moves it (an upgrade), and a later Install press keeps the
+line it finds there, word for word. `version: v0.3.98` pins a release on
+purpose, and Install writes that one. The old shape, a tag or digest on
+`image:`, still reads: it is a pin on purpose too, written as it is.
 
 Files only your install knows about, such as an ExternalSecret naming your own
 vault path, go in `base_files:` (paths relative to the stack file). The
@@ -129,26 +139,27 @@ A base file may not share a name with one of the upstream's own.
 
 ## Upgrading
 
-`stack upgrade stack.yaml [app …]` converges a changed `image:` onto a running
-install (tenishai/stack#12). Bump the tag in the stack file and run it: for
-each image app whose deploy repo pins a different digest, the run copies the
-image from `source_image:` into the install registry when it isn't there yet
-(crane, no docker daemon), then asks Gojira for the upgrade in one call
-(`POST /api/v1/apps/{id}/image`, gojira#178, Gojira v1.5.0 and later): Gojira
-copies the image into its own registry, writes the pin into the deploy repo as
-itself (one commit, no pull request, no Actions run), applies, waits for the
-roll and records who pressed. The run is done only when the deployment runs
-the new digest with every pod ready — the receipt, not a green run. An app
-already at its digest says so and is skipped. On a Gojira older than v1.5.0
-the run lands the pin itself, as below.
+An upgrade is a press on Gojira's app page (Gojira v1.6.0 and later): the deploy
+repo the installer writes carries `releases:` (gojira#182), so the page lists
+the releases above the running one, and a press copies the image into the
+install's registry, writes the pin into the deploy repo as Gojira, applies,
+waits for the roll and records who pressed. Nothing on a laptop, no pin pull
+request, nothing in the stack file to bring up to date afterwards: the file
+carries no version.
 
-The deploy repo the installer writes also carries `releases: <source_image>` (gojira#182), so Gojira's own app page lists the releases above the running one and a press there copies and pins without this machine: from Gojira v1.6.0 an upgrade needs no installer at all, and `stack upgrade` stays for the stack file's record.
+`stack upgrade stack.yaml <app> [--to TAG]` and the page's release picker are
+the same press from here, for a machine that has the installer: the run asks
+Gojira for `--to`'s release (else what the file pins with `version:`, else the
+newest at `releases:`) and is done only when the deployment runs the new digest
+with every pod ready — the receipt, not a green run. An app already at its
+digest says so and is skipped. On a Gojira older than v1.5.0 the run lands the
+pin itself, as below.
 
 ```yaml
   - name: kobo
     repo: tenishai/kobo
-    image: us-east4-docker.pkg.dev/acme-prod/agent-images/kobo:v0.3.54
-    source_image: ghcr.io/tenishai/kobo         # where releases are published; the tag comes from image:
+    image: us-east4-docker.pkg.dev/acme-prod/agent-images/kobo   # no version here
+    releases: ghcr.io/tenishai/kobo         # where releases are published
     deploy_repo: acme/infra-kobo-deploy
 ```
 
@@ -183,15 +194,14 @@ contents. A profile's page shows what its stack file says, and its buttons:
 - **Check** — preflight. Tools on PATH, every file the stack file names,
   whether gh is logged in and its token sees the repos' orgs (a token with
   no SSO grant lists nothing and says nothing), the kube context, and each
-  app's state on Gojira: its row, its pods, what it runs against what the
-  file pins. Each row names what is missing and whose hands fix it; the page
-  runs under your credentials and can grant nothing.
-- **Releases** — for an app with `source_image:`, the app table lists the
-  version tags published there, newest first. Pick one and press *Upgrade
-  to*: the page rewrites that app's `image:` line in the stack file to
-  `<repo>:<tag>@<digest>` (the digest read from the source; the one line a
-  person would have edited, the rest of the file untouched) and runs the
-  upgrade for that app. An app without `source_image:` says so in its row.
+  app's state on Gojira: its row, its pods, what it runs (and, when the file
+  still pins a version, that against the pin). Each row names what is
+  missing and whose hands fix it; the page runs under your credentials and
+  can grant nothing.
+- **Releases** — for an app with `releases:`, the app table lists the version
+  tags published there, newest first, less the one the deploy repo pins (read
+  by digest). Pick one and press *Upgrade to*: the run asks Gojira for it. The
+  stack file is not written. An app without `releases:` says so in its row.
 - **Install** / **Upgrade** — the command line's engine, on the apps you
   tick (Install with none ticked is every app; Upgrade needs its apps
   named). Pressing is the review: the PRs a run opens on the install's own
