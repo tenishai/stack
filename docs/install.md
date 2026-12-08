@@ -182,6 +182,10 @@ or the UI's release picker (it reads `source_image:`) rewrites the line, copies
 the image, asks Gojira for the upgrade in one call (Gojira writes the pin into
 the deploy repo itself, applies and records who pressed; nothing of yours runs
 in GitHub Actions), and waits until the pods run the new digest. See the README.
+From Gojira v1.6.0 the same picker is on Gojira's own app page (the deploy repo
+says `releases:`), so a colleague with access to Gojira upgrades an app from there
+with nothing installed; the stack file then wants its `image:` line brought up to
+date by hand or by the next `stack upgrade`, which finds nothing to do.
 
 ## Removing it
 

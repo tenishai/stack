@@ -142,6 +142,8 @@ the new digest with every pod ready — the receipt, not a green run. An app
 already at its digest says so and is skipped. On a Gojira older than v1.5.0
 the run lands the pin itself, as below.
 
+The deploy repo the installer writes also carries `releases: <source_image>` (gojira#182), so Gojira's own app page lists the releases above the running one and a press there copies and pins without this machine: from Gojira v1.6.0 an upgrade needs no installer at all, and `stack upgrade` stays for the stack file's record.
+
 ```yaml
   - name: kobo
     repo: tenishai/kobo
