@@ -8,6 +8,12 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **The deploy repo says where releases come from.** `deploy_repo_files` writes
+  `releases: <source_image>` beside `image:` (gojira#182): Gojira's app page then
+  lists the releases above the running one and a press there copies and pins
+  without this installer. A later Install press on an existing deploy repo adds
+  the line through Gojira's setup PR; `stack upgrade` is unchanged.
+
 - **An upgrade is one call to Gojira.** `stack upgrade` and the page's
   "Upgrade to" ask Gojira (`POST /api/v1/apps/{id}/image`, gojira#178, v1.5.0
   and later) and Gojira copies the image into its registry, writes the pin

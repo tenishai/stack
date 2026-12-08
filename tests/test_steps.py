@@ -411,6 +411,7 @@ def test_a_published_image_gets_a_deploy_repo_the_installer_writes_and_connects(
     _upstream(home)
     stack = _stack(home, [{
         "name": "cabal", "repo": "tenishai/cabal", "image": "r.example/tenish/cabal:3.2",
+        "source_image": "ghcr.io/tenishai/cabal",
         "deploy_repo": "acme/cabal-deploy", "cluster_objects": ["k8s/cluster/rbac.yaml"],
         "contract": {"env": {"VERTEX_PROJECT": "proj"}, "identity": {"gcp_roles": ["roles/aiplatform.user"]}},
     }])
@@ -421,6 +422,7 @@ def test_a_published_image_gets_a_deploy_repo_the_installer_writes_and_connects(
     assert sorted(files) == ["gojira.yaml", "k8s/base/deployment.yaml", "k8s/base/pvc.yaml"]
     doc = yaml.safe_load(files["gojira.yaml"])
     assert doc["app"] == "cabal" and doc["image"] == "r.example/tenish/cabal:3.2"
+    assert doc["releases"] == "ghcr.io/tenishai/cabal"   # gojira#182: Gojira's app page lists releases from here
     assert doc["environments"] == [{"name": "dev", "cluster": "gojira-sandbox", "namespace": "cabal"}]
     assert doc["secrets_from"] == ["cabal-secrets"] and doc["port"] == 7400          # the upstream's needs kept
     assert doc["env"] == {"VERTEX_PROJECT": "proj", "LOG": "info"}                  # contract: merged over
@@ -442,6 +444,7 @@ def test_the_upstreams_adopted_account_never_travels(home):
     _run(home, stack, github=github, merge_setup_prs=True)
     doc = yaml.safe_load(github.repos["acme/d"]["gojira.yaml"])
     assert doc["identity"] == {"gcp_roles": ["roles/x"]}
+    assert "releases" not in doc          # no source_image: nothing to tell Gojira
 
 
 def test_a_deploy_repo_rerun_pushes_nothing(home):

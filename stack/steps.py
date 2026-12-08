@@ -390,7 +390,7 @@ class Installer:
             self.report.note(f"{app.name}: k8s/base read from {app.repo} on GitHub (no clone under "
                              f"{self.o.repo_root})", self.o.say)
         doc: dict[str, Any] = yaml.safe_load(contract_text) or {} if contract_text else {}
-        for key in ("app", "class", "image", "environments", "cluster", "namespace",
+        for key in ("app", "class", "image", "releases", "environments", "cluster", "namespace",
                     "build_args", "arch", "node_selector"):
             doc.pop(key, None)
         # An adopted account (identity.gsa) lives in the upstream's own project;
@@ -401,7 +401,11 @@ class Installer:
             doc["identity"].pop("gsa", None)
             if not doc["identity"]:
                 doc.pop("identity")
+        # releases: (gojira#182) is source_image: told to Gojira once, so its app
+        # page lists the releases above the running one and a press there
+        # copies and pins without this installer; `stack upgrade` keeps working.
         doc = {"app": app.name, "class": app.workload_class, "image": app.image,
+               **({"releases": app.source_image} if app.source_image else {}),
                "environments": [{"name": app.environment, "cluster": self.stack.cluster.name,
                                  "namespace": app.namespace}], **doc}
         merge_contract(doc, app.contract)
