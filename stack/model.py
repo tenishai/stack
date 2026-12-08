@@ -174,7 +174,10 @@ class App(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _old_names(cls, data):
-        if isinstance(data, dict) and data.get("source_image") and not data.get("releases"):
+        if isinstance(data, dict) and data.get("source_image"):
+            if data.get("releases") and data["releases"] != data["source_image"]:
+                raise ValueError(f"{data.get('name', '?')}: source_image: is the old name of releases:; "
+                                 "the two disagree, keep releases:")
             data = {**data, "releases": data["source_image"]}
             data.pop("source_image")
         return data

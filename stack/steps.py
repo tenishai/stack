@@ -479,10 +479,11 @@ class Installer:
             raise ToolError(f"{app.name}: resolving a release needs crane, and none is configured")
         repo, _, pinned = ref_parts(app.image)
         tag = tag or app.version
-        if not tag and not app.releases:
-            if not pinned:
-                raise ToolError(f"{app.name}: image: {app.image} names no tag and the app no releases:")
+        if not tag and pinned:
+            # the old shape pinned by digest alone: the file's want is that digest
             return "", self.c.crane.digest(f"{repo}@{pinned}")
+        if not tag and not app.releases:
+            raise ToolError(f"{app.name}: image: {app.image} names no tag and the app no releases:")
         if not tag:
             tags = version_tags(self.c.crane, app.releases, 1)
             if not tags:
@@ -490,6 +491,9 @@ class Installer:
             tag = tags[0]
         src = f"{app.releases}:{tag}" if app.releases else f"{repo}:{tag}"
         digest = self.c.crane.digest(src)   # a tag that isn't published stops here
+        if pinned and digest != pinned:
+            raise ToolError(f"{app.name}: {src} resolves to {digest[:19]}… but the stack file pins "
+                            f"{pinned[:19]}… — the tag moved, or the pin is stale")
         dst = f"{repo}:{tag}"
         if dst != src:
             try:
@@ -499,9 +503,6 @@ class Installer:
             if have != digest:
                 self.c.crane.copy(src, dst)
                 self.report.note(f"{app.name}: copied {src} into the install registry", self.o.say)
-        if pinned and digest != pinned:
-            raise ToolError(f"{app.name}: {src} resolves to {digest[:19]}… but the stack file pins "
-                            f"{pinned[:19]}… — the tag moved, or the pin is stale")
         return tag, digest
 
     def _add_base_files(self, app: App, files: dict[str, str]) -> None:

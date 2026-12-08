@@ -145,3 +145,34 @@ def test_upgrade_goes_to_the_newest_release_or_the_tag_named(tmp_path):
         Installer(_stack([KOBO, {**KOBO, "name": "bab", "deploy_repo": "acme/bab-deploy"}]),
                   Clients(gojira=gojira, kubectl=kubectl, github=github, crane=crane),
                   Options(stack_dir=tmp_path, repo_root=tmp_path, say=lambda s: None)).upgrade([], "v0.4.0")
+
+
+# --- from the black-box run on 70d7540: two questions, answered in code ---------
+
+def test_the_old_name_and_the_new_may_not_disagree():
+    both = App.model_validate({**KOBO, "source_image": "ghcr.io/tenishai/kobo"})   # equal: fine
+    assert both.releases == "ghcr.io/tenishai/kobo"
+    with pytest.raises(ValueError, match="the two disagree"):
+        App.model_validate({**KOBO, "source_image": "ghcr.io/other/kobo"})
+
+
+def test_a_digest_pin_with_releases_upgrades_to_that_digest_not_the_newest(tmp_path):
+    """The old shape pinned by digest alone, with releases: beside it: the file's
+    want is that digest. Before, the newest release was resolved, copied in, and
+    then refused as a moved tag; Gojira was never asked."""
+    gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
+    crane = FakeCrane(digests={"ghcr.io/tenishai/kobo:v0.4.0": D3, f"r.example/apps/kobo@{D2}": D2})
+    crane.tags_by["ghcr.io/tenishai/kobo"] = ["v0.4.0"]
+    github = FakeGitHub(repos={"acme/kobo-deploy": {"gojira.yaml": f"image: r.example/apps/kobo@{D1}   # old\n"}})
+    kubectl = FakeKubectl(images={"kobo": f"r.example/apps/kobo@{D2}"})
+    _run(tmp_path, _stack([{**KOBO, "image": f"r.example/apps/kobo@{D2}"}]), github=github, crane=crane,
+         kubectl=kubectl, gojira=gojira, verb="upgrade")
+    assert gojira.calls[-1] == f"upgrade:1:r.example/apps/kobo@{D2}" and not crane.copied
+
+
+def test_a_moved_tag_is_refused_before_anything_is_copied(tmp_path):
+    crane = FakeCrane(digests={"ghcr.io/tenishai/kobo:v0.3.98": D3})
+    with pytest.raises(ToolError, match="tag moved"):
+        _run(tmp_path, _stack([{**KOBO, "image": f"r.example/apps/kobo:v0.3.98@{D1}"}]), github=FakeGitHub(),
+             crane=crane, gojira=FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")]), verb="upgrade")
+    assert not crane.copied

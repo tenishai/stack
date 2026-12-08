@@ -23,6 +23,10 @@ releases yet; everything is under Unreleased.
   out the release the deploy repo pins, read by digest. The Check row for an
   unpinned app says the pin is the deploy repo's. `examples/stack.yaml` names no
   versions; a version tag is `v1.2.3` or `1.2.3`, never a bare run of digits.
+  From the black-box run: `source_image:` and `releases:` that disagree are
+  refused rather than one silently winning; a file that pins a digest alone
+  (with `releases:` beside it) upgrades to that digest, not to the newest; a
+  moved tag is refused before anything is copied.
 
 ### Added
 
