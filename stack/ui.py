@@ -733,8 +733,10 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     @app.get("/p/{name}/tags/{app_name}", response_class=HTMLResponse)
     def tags(name: str, app_name: str, request: Request):
-        """The releases at the app's source_image, as a pick-one form; loaded
-        into the app table after the page, since crane takes a moment."""
+        """The releases at the app's `releases:`, as a pick-one form; loaded
+        into the app table after the page, since crane takes a moment. The one
+        the deploy repo pins now is left out (read by digest, not from the
+        stack file: the file carries no version)."""
         profile = load_profile(name)
         stack, error = stack_or_error(profile) if profile else (None, "no such profile")
         app_ = next((a for a in stack.apps if a.name == app_name), None) if stack else None
@@ -747,14 +749,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             tags = _runs.available_tags(app_, crane(env))
         except ToolError as exc:
             return page("_tags.html", request, profile=profile, app=app_, tags=[], current="", pvc="", error=str(exc))
-        _, current, _ = ref_parts(app_.image)
+        current = _runs.current_release(app_, github(env), crane(env), tags)
         return page("_tags.html", request, profile=profile, app=app_, tags=tags, current=current,
                     pvc=_runs.data_pvc(app_, github(env)), busy=runner.active(), error="")
 
     @app.post("/p/{name}/upgrade-to")
     def upgrade_to(name: str, request: Request, app_name: str = Form(alias="app"), tag: str = Form(""),
                    yes: bool = Form(False)):
-        """Pin the release in the stack file, then run the upgrade for that app."""
+        """Run the upgrade of that app to the picked release: one call to Gojira,
+        which copies, pins the deploy repo and rolls. The stack file is not
+        written: it carries no version, and the pin lives in the deploy repo."""
         profile = load_profile(name)
         if profile is None:
             return notice(request, 404, f"no profile {name!r}", title="No such profile", link="/", link_text="Profiles")
@@ -766,22 +770,20 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         back = dict(link=f"/p/{name}", link_text=f"Back to {name}")
         if app_ is None:
             return notice(request, 422, error or f"no app {app_name!r}", **back)
-        # Every refusal comes before anything is written: a stack file that
-        # pins what the cluster doesn't run is drift nobody decided on.
+        # Every refusal comes before anything runs. A pick that is what already
+        # runs is the run's own "already at …, nothing to do".
         if not tag:
             return notice(request, 422, f"{app_name}: pick a release first", level="warn", **back)
-        if tag == ref_parts(app_.image)[1]:
-            return notice(request, 422, f"{app_name}: already pinned to {tag}", level="warn", **back)
         pvc = _runs.data_pvc(app_, github(target.env))
         if pvc and not yes:
             return notice(request, 422, f"{app_name}: {pvc} holds its data; tick the backup box first",
                           level="warn", **back)
 
         def work(run: _runs.Run):
-            old, new = _runs.set_image(target, app_name, tag, crane(target.env))   # refuses before writing
-            run.add("info", f"{app_name}: stack file now pins {new} (was {old})")
+            run.add("info", f"{app_name}: asking Gojira for {tag} (the stack file carries no version; "
+                            f"the pin lands in {app_.deploy_repo})")
             report = perform(target, "upgrade", [app_name], merge_setup_prs=True, merge_pins=True, yes=yes,
-                             say=run.say, now=run.set_now)
+                             to=tag, say=run.say, now=run.set_now)
             run.add("ok", f"done: {len(report.done)} steps")
 
         return _started(request, runner.start(name, "upgrade", f"{app_name} to {tag}", work))

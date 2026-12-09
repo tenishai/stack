@@ -87,7 +87,7 @@ def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None]
         path = which(tool)
         out.append(Check(tool, "ok", path or "") if path
                    else Check(tool, "fail", f"{tool} is not on PATH"
-                              + (" (brew install crane); upgrades copy images with it" if tool == "crane" else "")))
+                              + (" (brew install crane); releases are resolved and copied with it" if tool == "crane" else "")))
     return out
 
 
@@ -290,9 +290,14 @@ def check_cluster(stack: Stack, kubectl: KubectlClient, gojira: GojiraClient,
         got = (DIGEST.search(running) or [None, ""])[1]
         if pinned and got and pinned != got:
             out.append(Check(f"{app.name}: image", "warn",
-                             f"runs {got[:19]}…, the file pins {pinned[:19]}…; Upgrade lands it"))
+                             f"runs {got[:19]}…, the file pins {pinned[:19]}…; Upgrade lands it, and so "
+                             "does the next Install press (a press on Gojira's page is undone by it)"))
         elif pinned:
             out.append(Check(f"{app.name}: image", "ok", f"runs the pinned {pinned[:19]}…"))
+        elif app.releases and not app.pinned:
+            out.append(Check(f"{app.name}: image", "ok",
+                             f"runs {_short(running)}; the file carries no version, the pin is the deploy "
+                             f"repo's, and Gojira's page lists what is newer at {app.releases}"))
         else:
             out.append(Check(f"{app.name}: image", "ok", f"runs {_short(running)}"))
     return out

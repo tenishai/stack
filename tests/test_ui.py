@@ -209,7 +209,7 @@ def test_a_crash_in_the_engine_is_a_line_not_a_hung_page(tmp_path):
     assert "crashed: KeyError" in page and "image" in page and runner.active() is None
 
 
-def test_pick_a_release_pins_it_in_the_stack_file_and_runs_that_app(tmp_path):
+def test_pick_a_release_asks_gojira_and_leaves_the_stack_file_alone(tmp_path):
     from tests.fakes import FakeCrane
 
     stack_file = tmp_path / "s.yaml"
@@ -218,61 +218,58 @@ def test_pick_a_release_pins_it_in_the_stack_file_and_runs_that_app(tmp_path):
         "apps:\n"
         "  - name: kobo\n"
         "    repo: o/kobo\n"
-        "    image: r/agent-images/kobo@sha256:" + "a" * 64 + "   # v1, by hand\n"
-        "    source_image: ghcr.io/o/kobo\n"
+        "    image: r/agent-images/kobo   # no version here\n"
+        "    releases: ghcr.io/o/kobo\n"
         "    deploy_repo: o/kobo-deploy\n"
-        "  - {name: litellm, repo: o/litellm, image: r/agent-images/litellm:1, deploy_repo: o/litellm-deploy,\n"
-        "     source_image: ghcr.io/o/litellm}\n"
+        "  - {name: litellm, repo: o/litellm, image: r/agent-images/litellm, deploy_repo: o/litellm-deploy,\n"
+        "     releases: ghcr.io/o/litellm}\n"
     )
-    crane = FakeCrane(digests={"ghcr.io/o/kobo:v2.0": "sha256:" + "b" * 64})
+    crane = FakeCrane(digests={"ghcr.io/o/kobo:v2.0": "sha256:" + "b" * 64, "ghcr.io/o/kobo:v1.0": "sha256:" + "a" * 64,
+                               "ghcr.io/o/litellm:1.0": "sha256:" + "c" * 64})
     crane.tags_by["ghcr.io/o/kobo"] = ["latest", "v1.0", "v2.0", "sha-abc", "v1.9"]
     crane.tags_by["ghcr.io/o/litellm"] = ["1.0", "1.1"]
     calls = []
 
     def perform(target, action, apps, **kw):
-        calls.append((action, apps, kw["yes"], kw["merge_setup_prs"], kw["merge_pins"]))
+        calls.append((action, apps, kw["yes"], kw["merge_setup_prs"], kw["merge_pins"], kw["to"]))
         return Report()
 
     from tests.fakes import FakeGitHub
 
-    github = FakeGitHub(repos={"o/kobo-deploy": {"gojira.yaml": "image: x\ndata_mount:\n  pvc: kobo-data\n"},
-                               "o/litellm-deploy": {"gojira.yaml": "image: x\n"}})
+    # what runs is the deploy repo's pin, read by digest: kobo at v1.0, litellm at 1.0
+    github = FakeGitHub(repos={
+        "o/kobo-deploy": {"gojira.yaml": "image: r/agent-images/kobo@sha256:" + "a" * 64 + "   # v1.0\ndata_mount:\n  pvc: kobo-data\n"},
+        "o/litellm-deploy": {"gojira.yaml": "image: r/agent-images/litellm@sha256:" + "c" * 64 + "\n"}})
     runner = Runner()
     site = TestClient(make_app(tmp_path / "p.yaml", runner, perform=perform, preflight=lambda s, t: [],
                                crane=lambda env: crane, github=lambda env: github, gcloud=lambda **kw: FakeGcloud()))
     site.post("/profiles", data={"name": "t", "stack_file": str(stack_file)})
     page = site.get("/p/t").text
     assert 'hx-get="/p/t/tags/kobo"' in page and 'hx-get="/p/t/tags/litellm"' in page
+    assert "the deploy repo pins" in page                                 # the image column: no version in the file
     frag = site.get("/p/t/tags/kobo").text
     assert "kobo-data</span> is backed up" in frag                    # the gate names the PVC
     assert '<option value="" selected>pick a release</option>' in frag   # nothing preselected: the pick is the decision
-    assert frag.index('value="v2.0"') < frag.index('value="v1.9"') < frag.index('value="v1.0"')
-    assert 'value="latest"' not in frag and 'value="sha-abc"' not in frag and 'data-current=""' in frag
+    assert frag.index('value="v2.0"') < frag.index('value="v1.9"')
+    assert 'value="v1.0"' not in frag and 'data-current="v1.0"' in frag  # what the deploy repo runs is not a choice
+    assert 'value="latest"' not in frag and 'value="sha-abc"' not in frag
     assert '<button type="submit" class="quiet" disabled>Upgrade to</button>' in frag   # off until a pick (and the gate)
     lite = site.get("/p/t/tags/litellm").text
     assert 'value="1.1"' in lite and "backed up" not in lite           # no PVC: no gate to tick
-    assert 'value="1"' not in lite and 'data-current="1"' in lite       # the running tag is not a choice
+    assert 'value="1.0"' not in lite and 'data-current="1.0"' in lite
     before = stack_file.read_text()
-    # every refusal comes before anything is written
+    # every refusal comes before anything runs
     assert "pick a release" in site.post("/p/t/upgrade-to", data={"app": "kobo", "tag": ""}).text
-    assert "already pinned" in site.post("/p/t/upgrade-to", data={"app": "litellm", "tag": "1"}).text
     r = site.post("/p/t/upgrade-to", data={"app": "kobo", "tag": "v2.0"})
     assert r.status_code == 422 and "kobo-data" in r.text and "backup box" in r.text
-    assert stack_file.read_text() == before and runner.runs == {}
-    # an unpublished tag is refused by the run, before the file changes
-    site.post("/p/t/upgrade-to", data={"app": "kobo", "tag": "v9", "yes": "true"}, follow_redirects=False)
-    _wait(runner.runs[1])
-    assert runner.runs[1].status == "failed" and "manifest unknown" in site.get("/runs/1").text
-    assert stack_file.read_text() == before and calls == []
+    assert calls == [] and stack_file.read_text() == before
     r = site.post("/p/t/upgrade-to", data={"app": "kobo", "tag": "v2.0", "yes": "true"}, follow_redirects=False)
     assert r.status_code == 303
-    _wait(runner.runs[2])
-    text = stack_file.read_text()
-    assert "    image: r/agent-images/kobo:v2.0@sha256:" + "b" * 64 + "   # v2.0, pinned by stack ui\n" in text
-    assert "image: r/agent-images/litellm:1" in text and "by hand" not in text
-    assert calls == [("upgrade", ["kobo"], True, True, True)]
-    run_page = site.get("/runs/2").text
-    assert "stack file now pins r/agent-images/kobo:v2.0@sha256:bbbb" in run_page and "upgrade · kobo to v2.0" in site.get("/p/t").text
+    _wait(runner.runs[1])
+    assert calls == [("upgrade", ["kobo"], True, True, True, "v2.0")]   # the tag goes to the run, not into the file
+    assert stack_file.read_text() == before
+    run_page = site.get("/runs/1").text
+    assert "asking Gojira for v2.0" in run_page and "o/kobo-deploy" in run_page
 
 
 def test_a_missing_file_is_a_pause_card_and_done_resumes(tmp_path):

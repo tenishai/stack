@@ -3,7 +3,7 @@
     stack install examples/dogfood.yaml                # waits for a person on each setup PR
     stack install examples/dogfood.yaml --merge-setup-prs   # a first install of repos you own
     stack check examples/dogfood.yaml                  # parse the file, resolve nothing
-    stack upgrade examples/dogfood.yaml [app …]        # converge changed image: pins (stack#12)
+    stack upgrade examples/dogfood.yaml [app …] [--to TAG]   # the newest release, or TAG, through Gojira
     stack env examples/stack.yaml --env-file gojira.env --set org=… --set project=… \
         --set region=… --set cluster=…                 # write Gojira's values file from the four
     stack ui                                           # the same, behind buttons on localhost
@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("-v", "--verbose", action="store_true")
     s = sub.choices["upgrade"]
     s.add_argument("apps", nargs="*", help="apps to upgrade (default: every image app in the file)")
+    s.add_argument("--to", default="", metavar="TAG",
+                   help="a release tag at the app's releases: (one app); default: what the file pins, else the newest")
     s.add_argument("--yes", action="store_true",
                    help="the data_mount apps' PVCs are backed up; roll them")
     s.add_argument("--merge-setup-prs", action="store_true",
@@ -109,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
                     values=values, env_file=env_file)
     try:
         report = perform(target, a.cmd, a.apps, merge_setup_prs=a.merge_setup_prs,
-                         yes=getattr(a, "yes", False))
+                         yes=getattr(a, "yes", False), to=getattr(a, "to", ""))
     except ToolError as exc:
         print(f"\n{exc}" if str(exc).startswith("cannot reach Gojira") else f"\nstopped: {exc}", file=sys.stderr)
         return 1

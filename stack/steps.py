@@ -30,7 +30,7 @@ rotate a key the running app already holds).
 
 `stack upgrade` (stack#12) converges a changed stack file onto a running
 install, one image app at a time: copy the release image into the install
-registry if its digest isn't there (crane, from `source_image:`), land the
+registry if its digest isn't there (crane, from `releases:`), land the
 one-line digest pin on the deploy repo (a PR someone merges, or a direct
 push, per the file's `upgrade_gate`), press provision, let the setup PR
 settle, and wait until the deployment runs the new digest. An app that
@@ -85,6 +85,18 @@ def ref_parts(image: str) -> tuple[str, str, str]:
     else:
         repo, tag = head, ""
     return repo, tag, digest
+
+
+# A release tag: `v1.2.3` or `1.2.3`. A bare run of digits is a commit sha
+# that happens to have no letters, never a version (gojira#187).
+VERSION_TAG = re.compile(r"v?\d+(\.\d+)+")
+
+
+def version_tags(crane: CraneClient, repo: str, limit: int = 20) -> list[str]:
+    """The version-looking tags published at `repo`, newest first."""
+    tags = [t for t in crane.tags(repo) if VERSION_TAG.fullmatch(t)]
+    tags.sort(key=lambda t: tuple(int(x) for x in re.findall(r"\d+", t)), reverse=True)
+    return tags[:limit]
 
 
 @dataclass
@@ -188,6 +200,9 @@ class Installer:
     def __init__(self, stack: Stack, clients: Clients, opts: Options):
         self.stack, self.c, self.o = stack, clients, opts
         self.report = Report()
+        # the digest each deploy repo's image: line names after this run wrote
+        # it (or kept it): what wait_rolled waits for
+        self._pins: dict[str, str] = {}
         self._named: set[str] = set()
 
     # --- the whole run ------------------------------------------------------
@@ -345,7 +360,13 @@ class Installer:
         nothing. The upstream's build_args, arch and node_selector are left
         behind (there is no build, and the platform's arch is the install's);
         `contract:` from the stack file is merged last."""
-        files = self.deploy_repo_files(app)
+        existing = ""
+        if self.c.github.repo_exists(app.deploy_repo):
+            try:
+                existing = self.c.github.read_file(app.deploy_repo, "gojira.yaml")
+            except ToolError:
+                existing = ""
+        files = self.deploy_repo_files(app, existing)
         if not self.c.github.repo_exists(app.deploy_repo):
             self.c.github.create_repo(app.deploy_repo)
             self.report.note(f"{app.name}: created deploy repo {app.deploy_repo}", self.o.say)
@@ -368,7 +389,9 @@ class Installer:
                          + (f"updated ({changed} files)" if changed else "current"), self.o.say)
         return changed
 
-    def deploy_repo_files(self, app: App) -> dict[str, str]:
+    def deploy_repo_files(self, app: App, existing: str = "") -> dict[str, str]:
+        """The deploy repo's files; `existing` is its gojira.yaml as it is now
+        (empty on a fresh repo), whose image: line may be the one to keep."""
         upstream = self.o.repo_root / app.repo.split("/")[1]
         base = upstream / "k8s" / "base"
         if base.is_dir():
@@ -401,22 +424,86 @@ class Installer:
             doc["identity"].pop("gsa", None)
             if not doc["identity"]:
                 doc.pop("identity")
-        # releases: (gojira#182) is source_image: told to Gojira once, so its app
-        # page lists the releases above the running one and a press there
-        # copies and pins without this installer; `stack upgrade` keeps working.
+        # releases: (gojira#182) told to Gojira once, so its app page lists the
+        # releases above the running one and a press there copies and pins
+        # without this installer. The image: line is decided below, as text.
         doc = {"app": app.name, "class": app.workload_class, "image": app.image,
-               **({"releases": app.source_image} if app.source_image else {}),
+               **({"releases": app.releases} if app.releases else {}),
                "environments": [{"name": app.environment, "cluster": self.stack.cluster.name,
                                  "namespace": app.namespace}], **doc}
         merge_contract(doc, app.contract)
-        files = {"gojira.yaml": "# Deploy contract written by the stack installer: the image is published upstream;\n"
-                                "# this repo holds what the deploy needs. Change the stack file, not this file.\n"
-                                + yaml.safe_dump(doc, sort_keys=False)}
+        text = ("# Deploy contract written by the stack installer: the image is published upstream;\n"
+                "# this repo holds what the deploy needs. Change the stack file, not this file;\n"
+                "# the image: line is the one line that is not the stack file's: Gojira's app page\n"
+                "# moves it (an upgrade), and an Install press keeps what it finds.\n"
+                + yaml.safe_dump(doc, sort_keys=False))
+        line = self.image_line(app, existing)
+        files = {"gojira.yaml": IMAGE_LINE.sub(line.replace("\\", "\\\\"), text, count=1)}
         for name, text in base_files.items():
             files[f"k8s/base/{name}"] = text
         if app.base_files:
             self._add_base_files(app, files)
         return files
+
+    def image_line(self, app: App, existing: str) -> str:
+        """The deploy repo's `image:` line. The stack file carries no version:
+        a pin already in the repo is kept word for word (a press on Gojira's
+        page is the newer decision, and an Install press must not roll it
+        back); a fresh repo gets the release at `releases:` — `version:`, else
+        the newest — resolved and copied in. The old shape, a tag or digest on
+        `image:`, is written as it is, as it always was."""
+        m = IMAGE_LINE.search(existing) if existing else None
+        if m is not None and not app.pinned:
+            kept = DIGEST.search(m.group(0))
+            self._pins[app.name] = kept.group(1) if kept else ""
+            note = m.group(0).split("#", 1)[1].strip() if "#" in m.group(0) else ""
+            self.report.note(f"{app.name}: the deploy repo's pin is kept" + (f" ({note})" if note else ""),
+                             self.o.say)
+            return m.group(0)
+        if app.carries_version or not app.releases:
+            self._pins[app.name] = ref_parts(app.image)[2]
+            return f"image: {app.image}"
+        tag, digest = self.resolve_release(app)
+        self._pins[app.name] = digest
+        repo = ref_parts(app.image)[0]
+        who = "pinned by the stack file" if app.version else "the newest release when the stack installer wrote this"
+        return f"image: {repo}:{tag}@{digest}   # {tag}, {who}"
+
+    def resolve_release(self, app: App, tag: str = "") -> tuple[str, str]:
+        """The release to deploy, (tag, digest): `tag` when given (a press),
+        else `version:`, else the newest version tag at `releases:`. Its digest
+        is read at `releases:` and the image copied into the install registry
+        (crane) when `image:` is another repo and does not hold it yet. A
+        file that pins a digest must agree with it: a tag that moved is a stop."""
+        if self.c.crane is None:
+            raise ToolError(f"{app.name}: resolving a release needs crane, and none is configured")
+        repo, _, pinned = ref_parts(app.image)
+        tag = tag or app.version
+        if not tag and pinned:
+            # the old shape pinned by digest alone: the file's want is that digest
+            return "", self.c.crane.digest(f"{repo}@{pinned}")
+        if not tag and not app.releases:
+            raise ToolError(f"{app.name}: image: {app.image} names no tag and the app no releases:")
+        if not tag:
+            tags = version_tags(self.c.crane, app.releases, 1)
+            if not tags:
+                raise ToolError(f"{app.name}: no version tags at {app.releases}")
+            tag = tags[0]
+        src = f"{app.releases}:{tag}" if app.releases else f"{repo}:{tag}"
+        digest = self.c.crane.digest(src)   # a tag that isn't published stops here
+        if pinned and digest != pinned:
+            raise ToolError(f"{app.name}: {src} resolves to {digest[:19]}… but the stack file pins "
+                            f"{pinned[:19]}… — the tag moved, or the pin is stale")
+        dst = f"{repo}:{tag}"
+        if dst != src:
+            try:
+                have = self.c.crane.digest(dst)
+            except ToolError:
+                have = ""
+            if have != digest:
+                self.c.crane.copy(src, dst)
+                self.report.note(f"{app.name}: copied {src} into the install registry", self.o.say)
+        return tag, digest
 
     def _add_base_files(self, app: App, files: dict[str, str]) -> None:
         """The install's own files beside the upstream's, each listed in the
@@ -674,24 +761,29 @@ class Installer:
 
     # --- upgrade (stack#12) ---------------------------------------------------
 
-    def upgrade(self, names: list[str]) -> Report:
+    def upgrade(self, names: list[str], to: str = "") -> Report:
+        """`to` is a release tag at `releases:` (the page's pick, `--to`); it
+        wants exactly one app. Without it, each app goes to what the file
+        pins, or to the newest release when it pins nothing."""
         say = self.o.say
         unknown = sorted(set(names) - {a.name for a in self.stack.apps})
         if unknown:
             raise ToolError(f"not in the stack file: {', '.join(unknown)}")
+        if to and len(names) != 1:
+            raise ToolError("a release to upgrade to is for one app: name it")
         for app in self.stack.apps:
             if names and app.name not in names:
                 continue
             say(f"== {app.name}")
-            self.upgrade_app(app)
+            self.upgrade_app(app, to)
         return self.report
 
-    def upgrade_app(self, app: App) -> None:
+    def upgrade_app(self, app: App, to: str = "") -> None:
         if not app.deploy_repo:
             self.report.note(f"{app.name}: built from source (no deploy_repo), upgrade skipped", self.o.say)
             return
-        desired = self.ensure_mirrored(app)
-        assert self.c.crane is not None   # ensure_mirrored raised if crane was not configured
+        tag, desired = self.resolve_release(app, to)
+        assert self.c.crane is not None   # resolve_release raised if crane was not configured
         text = self.c.github.read_file(app.deploy_repo, "gojira.yaml")
         m = IMAGE_LINE.search(text)
         if not m:
@@ -723,7 +815,7 @@ class Installer:
         # waits for the roll and records who pressed. No pin pull request, no
         # Actions run, no pin to commit by hand. The receipt below is still
         # read from the cluster: the deployment on the digest, every pod ready.
-        repo, tag, _ = ref_parts(app.image)
+        repo = ref_parts(app.image)[0]
         ref = f"{repo}:{tag}@{desired}" if tag else f"{repo}@{desired}"
         try:
             row = self.c.gojira.upgrade(row.id, ref)
@@ -763,32 +855,6 @@ class Installer:
         # it is the mark and the watch's `saw_running` is what tells the
         # merge's run that fails after it from that expected one.
 
-    def ensure_mirrored(self, app: App) -> str:
-        """The digest of the stack file's `image:`, copied in from
-        `source_image:` when the install registry doesn't hold it yet."""
-        if self.c.crane is None:
-            raise ToolError("upgrade resolves and copies images with crane, and none is configured")
-        repo, tag, pinned = ref_parts(app.image)
-        if not tag and not pinned:
-            raise ToolError(f"{app.name}: image: needs a tag (or @digest) to upgrade to")
-        ref = f"{repo}:{tag}" if tag else f"{repo}@{pinned}"
-        try:
-            digest = self.c.crane.digest(ref)
-        except ToolError:
-            if not app.source_image:
-                raise ToolError(f"{app.name}: {ref} is not in the install registry and the app names "
-                                "no source_image: to copy it from") from None
-            if not tag:
-                raise ToolError(f"{app.name}: copying from source_image needs a tag on image:") from None
-            self.c.crane.copy(f"{app.source_image}:{tag}", ref)
-            self.report.note(f"{app.name}: copied {app.source_image}:{tag} into the install registry",
-                             self.o.say)
-            digest = self.c.crane.digest(ref)
-        if pinned and digest != pinned:
-            raise ToolError(f"{app.name}: {ref} resolves to {digest[:19]}… but the stack file pins "
-                            f"{pinned[:19]}… — the tag moved, or the pin is stale")
-        return digest
-
     def land_pin(self, app: App, text: str, current: str, desired: str) -> None:
         """The one-line digest bump on the deploy repo, by the file's gate."""
         repo, tag, _ = ref_parts(app.image)
@@ -825,10 +891,10 @@ class Installer:
         self.report.note(f"{app.name}: pin merged ({url})", self.o.say)
 
     def _pinned_digest(self, app: App) -> str:
-        """The digest the stack file pins for this app, "" when it pins
-        none: install ends at pods-ready then, as source builds always have."""
-        _, _, pinned = ref_parts(app.image)
-        return pinned or ""
+        """The digest this run wrote (or kept) in the deploy repo's image:
+        line, else the one the stack file pins; "" when neither names one:
+        install ends at pods-ready then, as source builds always have."""
+        return self._pins.get(app.name) or ref_parts(app.image)[2] or ""
 
     def wait_rolled(self, app: App, digest: str) -> None:
         """Done when the deployment runs the digest and its pods are ready —

@@ -6,6 +6,17 @@ the 11 round re-proved the install/check fixes on a real cluster and found
 two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
 
 ## Done
+- **The stack file stops carrying versions** (2026-12-08, Ember; the fourth hand-fiddling
+  item). `App.releases` (+ `source_image` alias) and `App.version`; `App.pinned` /
+  `carries_version`; `steps.version_tags` (the dot-or-nothing rule of gojira#187);
+  `Installer.image_line` (keep the deploy repo's pin when the file pins none; the old shape
+  verbatim; else `resolve_release`); `resolve_release(app, tag)` replaces `ensure_mirrored`
+  (`version:` else newest at `releases:`; copy into the install registry; a moved tag stops);
+  `_pins` feeds `wait_rolled`; `upgrade(names, to)`; `runs.current_release` (the deploy repo's
+  digest against the tags, read in parallel) replaces `set_image`; `perform(..., to=)`; Install
+  gets a `CraneCLI`; CLI `--to`; the picker and `upgrade_to` leave the file alone; Check wording;
+  `examples/stack.yaml` without versions. Tests: `tests/test_no_versions_in_the_stack_file.py`
+  (7) + `tests/test_releases.py` rewritten; the negative run against main is in the PR.
 - **No cluster yet** (2026-11-28, Ember). `stack/ui.py` profile_page: when kubectl cannot
   read the cluster (state unknown) and `_derived_in_env` shows `GOJIRA_TERRAFORM=1` with a
   `CLUSTER`, the state is `no-cluster`: the note names the project/region/cluster the install

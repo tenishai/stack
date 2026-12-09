@@ -16,7 +16,6 @@ forgets them, the cluster and the repos remember.
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 import traceback
@@ -26,12 +25,17 @@ from pathlib import Path
 
 from stack.clients import CraneCLI, CraneClient, GhCLI, HttpCabal, HttpGojira, KubectlCLI, ToolError
 from stack.model import App, Stack, reason
-from stack.steps import Clients, Installer, Options, Report, ref_parts
+from stack.steps import (
+    DIGEST,
+    IMAGE_LINE,
+    Clients,
+    Installer,
+    Options,
+    Report,
+    version_tags,
+)
 
 LEVELS = ("head", "info", "ok", "warn", "fail")
-VERSION_TAG = re.compile(r"v?\d+(\.\d+)+")
-
-
 @dataclass
 class Target:
     stack_file: Path
@@ -62,7 +66,7 @@ def open_gojira(stack: Stack, target: Target, say: Callable[[str], None] = print
 
 
 def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bool = False,
-            yes: bool = False, merge_pins: bool = False, say: Callable[[str], None] = print,
+            yes: bool = False, merge_pins: bool = False, to: str = "", say: Callable[[str], None] = print,
             on_pause: Callable[[Path, str], threading.Event | None] | None = None,
             on_resume: Callable[[], None] | None = None,
             now: Callable[[str], None] | None = None) -> Report:
@@ -93,7 +97,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
             opts = Options(stack_dir=target.stack_file.parent, repo_root=target.stack_file.parent,
                            merge_setup_prs=merge_setup_prs, yes=yes, merge_pins=merge_pins, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                            values=target.values, env_file=target.env_file)
-            return Installer(stack, clients, opts).upgrade(apps)
+            return Installer(stack, clients, opts).upgrade(apps, to)
         if action != "install":
             raise ToolError(f"no such action {action!r}")
         cabal_app = next((x for x in stack.apps if x.bootstrap == "cabal"), None)
@@ -103,7 +107,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
         if cabal_app is not None:
             ns, svc, port = cabal_app.namespace, f"svc/{cabal_app.name}", target.cabal_port
             cabal = HttpCabal(f"http://127.0.0.1:{port}", forward=lambda: kubectl.port_forward(ns, svc, port, 80))
-        clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), cabal=cabal)
+        clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), cabal=cabal, crane=CraneCLI(env))
         opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root,
                        merge_setup_prs=merge_setup_prs, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                        values=target.values, env_file=target.env_file)
@@ -118,12 +122,10 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
 
 
 def available_tags(app: App, crane: CraneClient, limit: int = 20) -> list[str]:
-    """The version-looking tags published at `source_image:`, newest first."""
-    if not app.source_image:
-        raise ToolError(f"{app.name}: no source_image: in the stack file to list releases from")
-    tags = [t for t in crane.tags(app.source_image) if VERSION_TAG.fullmatch(t)]
-    tags.sort(key=lambda t: tuple(int(x) for x in re.findall(r"\d+", t)), reverse=True)
-    return tags[:limit]
+    """The version-looking tags published at `releases:`, newest first."""
+    if not app.releases:
+        raise ToolError(f"{app.name}: no releases: in the stack file to list releases from")
+    return version_tags(crane, app.releases, limit)
 
 
 def data_pvc(app: App, github) -> str:
@@ -139,33 +141,32 @@ def data_pvc(app: App, github) -> str:
     return str((doc.get("data_mount") or {}).get("pvc") or "")
 
 
-def set_image(target: Target, app_name: str, tag: str, crane: CraneClient) -> tuple[str, str]:
-    """Rewrite the stack file's `image:` line for `app_name` to `<repo>:<tag>@<digest>`,
-    the digest read from `source_image:<tag>` — the receipt the file keeps, and what
-    `stack upgrade` verifies after the copy. One line changes; the rest of the file,
-    comments included, is left as the operator wrote it. Returns (old, new)."""
-    stack = Stack.load(target.stack_file, target.values)
-    app = next((a for a in stack.apps if a.name == app_name), None)
-    if app is None:
-        raise ToolError(f"not in the stack file: {app_name}")
-    if not app.source_image:
-        raise ToolError(f"{app.name}: no source_image: in the stack file to upgrade from")
-    digest = crane.digest(f"{app.source_image}:{tag}")   # a tag that isn't published stops here
-    repo, _, _ = ref_parts(app.image)
-    line = re.compile(r"(?m)^([ \t]*)image:[ \t]*" + re.escape(repo) + r"(?::[^\s@#]+)?(?:@sha256:[0-9a-f]{64})?[ \t]*(?:#.*)?$")
-    text = target.stack_file.read_text()
-    found = line.findall(text)
-    if len(found) != 1:
-        raise ToolError(f"{app.name}: expected one image: line naming {repo} in {target.stack_file}, found {len(found)}")
-    new = f"{repo}:{tag}@{digest}"
-    text = line.sub(lambda m: f"{m.group(1)}image: {new}   # {tag}, pinned by stack ui", text, count=1)
-    from stack.site import fill
+def current_release(app: App, github, crane: CraneClient, tags: list[str]) -> str:
+    """Which of `tags` the deploy repo pins now, by digest: the one the picker
+    leaves out. "" when the pin is none of them (a build of the install's own,
+    a tag not listed), or when the deploy repo cannot be read. The digests are
+    read in parallel: one registry round trip per tag, not twenty in a row."""
+    if not app.deploy_repo or not tags:
+        return ""
+    try:
+        m = IMAGE_LINE.search(github.read_file(app.deploy_repo, "gojira.yaml"))
+    except ToolError:
+        return ""
+    pinned = (DIGEST.search(m.group(0)) if m else None)
+    if not pinned:
+        return ""
 
-    after = Stack.model_validate(__import__("yaml").safe_load(fill(text, target.values, allow=())))   # still a stack file, with the new pin
-    if next(a for a in after.apps if a.name == app_name).image != new:
-        raise ToolError(f"{app.name}: the rewritten file does not carry the new image")
-    target.stack_file.write_text(text)
-    return app.image, new
+    def digest(tag: str) -> str:
+        try:
+            return crane.digest(f"{app.releases}:{tag}")
+        except ToolError:
+            return ""
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        digests = list(pool.map(digest, tags))
+    return next((t for t, d in zip(tags, digests, strict=True) if d == pinned.group(1)), "")
 
 
 # --- runs, kept for the page ---------------------------------------------------

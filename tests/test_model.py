@@ -82,11 +82,12 @@ def test_the_stranger_example_is_the_whole_stack_from_released_images():
     assert [a.name for a in s.apps] == ["litellm", "cabal", "liminal", "kobo"]
     assert s.gojira.version.startswith("v1."), "the stranger file names the Gojira release the page installs"
     for app in s.apps:
-        # a release, pinned: a tag moves, a digest does not
+        # a release registry, no version: Install deploys the newest release and
+        # the pin lives in the deploy repo from then on
         assert app.image.startswith("ghcr.io/tenishai/"), app.name
-        assert "@sha256:" in app.image, f"{app.name}: image is not pinned by digest"
+        assert not app.pinned, f"{app.name}: the example carries a version"
         assert app.deploy_repo == f"myorg/infra-{app.name}-deploy"
-        assert app.source_image == app.image.split(":")[0]
+        assert app.releases == app.image
     liminal = s.apps[2]
     tok = liminal.secrets["liminal-secrets"]["LIMINAL_CABAL_TOKEN"]
     assert (tok.cabal_sub, tok.cabal_scope) == ("service:liminal", "secrets-fetch")
