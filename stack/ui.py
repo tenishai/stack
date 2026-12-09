@@ -33,7 +33,7 @@ from stack import site as _site
 from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, ToolError, tool_env
 from stack.model import Stack, reason
 from stack.profiles import Profile, Profiles
-from stack.steps import Door, ref_parts
+from stack.steps import Door, newest_first, ref_parts
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -97,6 +97,37 @@ def fetch_gojira(version: str, dest: Path) -> None:
     if r.returncode != 0:
         shutil.rmtree(dest, ignore_errors=True)
         raise ToolError(f"could not fetch Gojira {version} from {GOJIRA_REPO}: {r.stderr.strip()[-200:]}")
+
+
+def newest_gojira_tag(ls_remote_text: str) -> str:
+    """The newest release tag in `git ls-remote --tags` output: a version tag is
+    `v1.2.3`, the newest is the highest, not the last listed, and `latest` or a
+    branch is no release. None at all is a ToolError."""
+    tags = newest_first([line.split("refs/tags/", 1)[1].removesuffix("^{}")
+                         for line in ls_remote_text.splitlines() if "refs/tags/" in line])
+    if not tags:
+        raise ToolError(f"{GOJIRA_REPO} publishes no release tag yet")
+    return tags[0]
+
+
+def latest_gojira_release() -> str:
+    """The newest release tag of tenishai/gojira, read from the repository's tags
+    (`git ls-remote`, no sign-in: the repository is public). No network is a
+    ToolError the press turns into a sentence."""
+    r = subprocess.run(["git", "ls-remote", "--tags", "--refs", GOJIRA_REPO], capture_output=True,
+                       text=True, env=tool_env(), timeout=60)
+    if r.returncode != 0:
+        raise ToolError(f"could not list the releases of {GOJIRA_REPO}: {r.stderr.strip()[-200:]}")
+    return newest_gojira_tag(r.stdout)
+
+
+def cached_gojira_releases() -> list[str]:
+    """The Gojira releases already fetched onto this machine, newest first: what
+    a page render may name without touching the network."""
+    root = gojira_cache("x").parent
+    if not root.is_dir():
+        return []
+    return newest_first([d.name for d in root.iterdir() if (d / "scripts" / "install.sh").exists()])
 
 
 def _stack_gojira_version(stack_file: str) -> str:
@@ -273,8 +304,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
              perform: Callable = _runs.perform, preflight: Callable = _preflight.preflight,
              crane: Callable = CraneCLI, github: Callable = GhCLI,
              kubectl: Callable = KubectlCLI, gcloud: Callable = GcloudCLI,
-             fetch: Callable[[str, Path], None] = fetch_gojira) -> FastAPI:
+             fetch: Callable[[str, Path], None] = fetch_gojira,
+             latest: Callable[[], str] | None = None) -> FastAPI:
     app = FastAPI(title="stack")
+    # the newest-release lookup, read at call time so a test can stand in for the
+    # module's (the network is never asked in a test)
+    latest = latest or (lambda: latest_gojira_release())
     runner = runner or _runs.Runner(profiles_path.parent / "runs")   # runs outlive the process (criterion 7)
 
     def page(name: str, request: Request, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -283,18 +318,33 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
     def load_profile(name: str) -> Profile | None:
         return Profiles.load(profiles_path).get(name)
 
+    def gojira_release(profile: Profile, fetching: bool = True) -> tuple[str, str]:
+        """The Gojira release the page installs and why: the tag the stack file
+        pins (`gojira.version`, "pinned"), else the newest release of
+        tenishai/gojira ("latest"). A press looks the latest up; a render only
+        names the newest release already fetched onto this machine (never the
+        network), or nothing."""
+        version = _stack_gojira_version(profile.stack_file)
+        if version:
+            return version, "pinned"
+        if fetching:
+            return latest(), "latest"
+        cached = cached_gojira_releases()
+        return (cached[0], "latest") if cached else ("", "")
+
     def gojira_checkout(profile: Profile, fetching: bool = True) -> Path | None:
         """The Gojira this profile installs from, in order: the profile's own
         checkout (gojira_repo, a developer's); the gojira clone under its repos
-        dir; else the release the stack file names (gojira.version), fetched once
-        into ~/.cache/stack/gojira/<version>. `fetching=False` only looks (a page
-        render never clones); a press fetches, and a failed fetch is a ToolError
-        the press turns into a sentence."""
+        dir; else the release the stack file names (gojira.version), or the
+        newest release when it names none, fetched once into
+        ~/.cache/stack/gojira/<version>. `fetching=False` only looks (a page
+        render never clones and never asks the network); a press fetches, and a
+        failed lookup or fetch is a ToolError the press turns into a sentence."""
         if profile.gojira_repo:
             return Path(profile.gojira_repo).expanduser()
         if profile.repos and (Path(profile.repos).expanduser() / "gojira" / "scripts" / "install.sh").exists():
             return Path(profile.repos).expanduser() / "gojira"
-        version = _stack_gojira_version(profile.stack_file)
+        version, _ = gojira_release(profile, fetching)
         if not version:
             return None
         dest = gojira_cache(version)
@@ -477,10 +527,15 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         orgs = {a.repo.split("/")[0] for a in stack.apps} if stack is not None else set()
         stack_org = profile.org or (next(iter(orgs)) if orgs else "")
         app_setup = _app_setup_doc(profile, checkout)
-        # the walkthrough as a web page at the release the stack file names;
-        # a developer's own checkout keeps the local path
-        version = _stack_gojira_version(str(profile.target().stack_file)) if not profile.gojira_repo else ""
-        app_doc_url = f"{GOJIRA_REPO}/blob/{version}/docs/github-app-setup.md" if version else app_setup["doc"]
+        # the walkthrough as a web page at the release the page installs (the
+        # one the stack file pins, else the newest release fetched here); a
+        # developer's own checkout keeps the local path
+        install_version, install_how = gojira_release(profile, fetching=False) if not profile.gojira_repo else ("", "")
+        app_doc_url = f"{GOJIRA_REPO}/blob/{install_version}/docs/github-app-setup.md" if install_version else app_setup["doc"]
+        # an installed Gojira older than the newest release fetched here: said
+        # beside the running version, since Run install.sh again installs it
+        ordered = newest_first([install_version, gojira_version]) if install_how == "latest" else []
+        newer_release = install_version if len(ordered) == 2 and ordered[0] == install_version != gojira_version else ""
         # The four things (stack.site): shown as a card until Gojira is installed —
         # the env file Gojira installs from is written from them, so they come
         # first. The card reads back what the env file holds (never what a form
@@ -521,6 +576,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     sign_in=sign_in,
                     runs=list(reversed(runs)), last_check=last_check, check_level=level_of(last_check),
                     busy=runner.active(), gojira_state=gojira_state, gojira_version=gojira_version,
+                    install_version=install_version, install_how=install_how, newer_release=newer_release,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
                     values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
@@ -820,16 +876,25 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             return notice(request, 422, f"no such env file: {env_path}", level="warn",
                           link=f"/p/{name}/env", link_text="Go to the env form")
         # the checkout: the profile's own, the repos dir's clone, or the release the
-        # stack file names, fetched now if it is not on this machine yet
+        # stack file names (else the newest), fetched now if it is not on this
+        # machine yet. The page named a release before the press (the pin, or the
+        # newest fetched so far); the press looks the newest up again, and a
+        # release published in between is said on the run, not silently installed.
+        named, how = gojira_release(profile, fetching=False) if not profile.gojira_repo else ("", "")
         try:
             repo = gojira_checkout(profile)
         except ToolError as exc:
-            return notice(request, 422, f"Install Gojira could not fetch Gojira: {exc}",
+            why = (f"the stack file pins gojira.version: {named}" if how == "pinned"
+                   else "the stack file names no gojira.version, so the newest release is what it installs; "
+                        "name one to pin it")
+            return notice(request, 422, f"Install Gojira could not fetch Gojira: {exc}. {why}",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        installing = repo.name if repo is not None and repo.parent == gojira_cache("x").parent else ""
+        newer_than_named = installing if named and installing and installing != named else ""
         if repo is None or not (repo / "scripts" / "install.sh").exists():
-            return notice(request, 422, "Install Gojira needs a Gojira checkout: name the release as gojira.version "
-                                        "in the stack file (fetched into ~/.cache/stack/gojira/<version>), or set "
-                                        "gojira_repo in Profile settings",
+            return notice(request, 422, f"Install Gojira needs a Gojira checkout: {repo or 'none'} has no "
+                                        "scripts/install.sh (gojira_repo in Profile settings names a developer's "
+                                        "checkout; leave it empty to install a release)",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         stack, _ = stack_or_error(profile)
         target = profile.target()
@@ -845,6 +910,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             if pem.startswith("~"):
                 _envfile.save_env_file(env_path, {"GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
                 run.add("info", f"GOJIRA_GITHUB_APP_PEM was {pem}; written as its full path, which install.sh can read")
+            if newer_than_named:
+                run.add("info", f"{newer_than_named} was published after the page named {named}; installing it")
             run.add("info", f"running {repo / 'scripts' / 'install.sh'} under the env file {env_path}")
             rc = _run_install(repo, target_env, run)
             if rc != 0:

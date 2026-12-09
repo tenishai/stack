@@ -76,7 +76,7 @@
       <p class="muted" style="margin:8px 0 12px">The full walkthrough, with why each permission, is
         {% if app_doc_url.startswith('http') %}<a href="{{ app_doc_url }}" target="_blank" rel="noopener">github-app-setup.md</a>{% else %}in <span class="mono">{{ app_doc_url }}</span>{% endif %}.</p>
       {% else %}
-      <p class="err" style="margin:8px 0 12px">No <span class="mono">docs/github-app-setup.md</span> to read: name the Gojira release as <span class="mono">gojira.version</span> in the stack file (fetched when the profile is added), or set <span class="mono">gojira_repo</span> in Profile settings; the App's settings live there.</p>
+      <p class="err" style="margin:8px 0 12px">No <span class="mono">docs/github-app-setup.md</span> to read: the Gojira release is fetched when the profile is added (the newest, or the one the stack file names as <span class="mono">gojira.version</span>) and that fetch did not happen yet; press Install Gojira to fetch it, or set <span class="mono">gojira_repo</span> in Profile settings; the App's settings live there.</p>
       {% endif %}
       <form method="post" action="/p/{{ profile.name }}/app-card" class="app-fields" autocomplete="off">
         <div class="knob"><label>GitHub App id</label>
@@ -94,10 +94,10 @@
     {% elif gojira_state == "installed" %}
     <p style="margin:0"><span class="badge b-ok">Gojira</span>
       <span class="mono">{{ gojira_version }}</span>
-      <span class="muted">is on this cluster</span></p>
+      <span class="muted">is on this cluster{% if newer_release %}; the newest release is <span class="mono">{{ newer_release }}</span>{% endif %}</span></p>
     <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline" style="margin:4px 0 0">
       <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Run install.sh again</button>
-      <span class="muted">runs the install again, idempotent: how Gojira itself is upgraded</span>
+      <span class="muted">{% if newer_release %}installs {{ newer_release }}{% elif install_how == "pinned" %}installs {{ install_version }}, the release the stack file pins{% else %}runs the install again, idempotent: how Gojira itself is upgraded{% endif %}</span>
     </form>
     {% elif gojira_state == "namespace-only" %}
     <div class="gojira-empty">
@@ -105,7 +105,7 @@
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">installs Gojira onto the cluster, as a run you can watch</span>
+        <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}
       <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
@@ -117,7 +117,7 @@
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">installs Gojira onto the cluster, as a run you can watch</span>
+        <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}
       <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
@@ -130,7 +130,7 @@
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
         <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">makes the cluster first (terraform, about ten minutes), then installs Gojira; a run you can watch</span>
+        <span class="muted">makes the cluster first (terraform, about ten minutes), then installs Gojira; a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}
       <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>

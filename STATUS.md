@@ -6,6 +6,13 @@ the 11 round re-proved the install/check fixes on a real cluster and found
 two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
 
 ## Done
+- **No `gojira.version` means the newest release** (2026-12-09, Ember; the third
+  hand-fiddling item). `ui.latest_gojira_release` reads tenishai/gojira's tags
+  (`git ls-remote`, public) and `steps.newest_first` orders them; `gojira_release`
+  returns the release the page installs and why (pinned | latest); a render names
+  only `cached_gojira_releases()`. The page says what Install Gojira installs and,
+  installed, when a newer release is fetched than the one running. Tests:
+  `tests/test_gojira_checkout.py` (3 new, fail at c006493) + the example assertion.
 - **The stack file stops carrying versions** (2026-12-08, Ember; the fourth hand-fiddling
   item). `App.releases` (+ `source_image` alias) and `App.version`; `App.pinned` /
   `carries_version`; `steps.version_tags` (the dot-or-nothing rule of gojira#187);

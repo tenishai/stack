@@ -53,9 +53,9 @@ it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
 and keeps the new cluster's address in a kubeconfig of its own
 (`~/.kube-<name>/config`, written when the cluster exists) so it stays out of
 your other kubectl work; Profile settings can name other files later. Adding the profile fetches the
-Gojira release the stack file names (`gojira.version`) into
-`~/.cache/stack/gojira/<version>`: that is where Install Gojira runs from, and
-nothing is cloned by hand. Picking an existing GKE cluster instead fills its
+newest Gojira release (or the one the stack file names as `gojira.version`)
+into `~/.cache/stack/gojira/<version>`: that is where Install Gojira runs from,
+and nothing is cloned by hand. Picking an existing GKE cluster instead fills its
 project, region and name on the next page.
 
 ## 2. Four things
@@ -103,7 +103,8 @@ Gojira's `scripts/install.sh` under the env file as a run with its lines live:
 terraform makes the cluster and Gojira's identity (about ten minutes) and writes
 the cluster's context into your kubeconfig, Cloud Build builds Gojira, the pod
 comes up, the version shows on the page. Pressing again later is how Gojira is
-upgraded.
+upgraded: when a newer release has been fetched than the one running, the page
+says so beside the version, and the press installs it.
 
 ## 5. Install the stack
 

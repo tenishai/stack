@@ -109,7 +109,7 @@ def _k8s(ns_exists: bool = True, ready=(1, 1), *, version: str | None = "v1.3.1"
     return k
 
 
-def _site(tmp_path, *, install: Path, kubectl, ns_exists: bool = True, noapp: bool = False):
+def _site(tmp_path, *, install: Path, kubectl, ns_exists: bool = True, noapp: bool = False, latest=None):
     profiles_path = tmp_path / "p.yaml"
     stack = _stack_file(tmp_path)
     env = tmp_path / "gojira.env"
@@ -136,7 +136,8 @@ def _site(tmp_path, *, install: Path, kubectl, ns_exists: bool = True, noapp: bo
     app = make_app(profiles_path, runner,
                    perform=lambda *a, **k: (_ for _ in ()).throw(AssertionError("not the stack engine")),
                    preflight=check_pf,
-                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub())
+                   kubectl=lambda *, env: kubectl, gcloud=lambda *, env: _NoProj(), github=lambda **kw: FakeGitHub(),
+                   latest=latest or (lambda: (_ for _ in ()).throw(AssertionError("the network was asked"))))
     client = TestClient(app)
     client.runner, client.env, client.profiles_path = runner, env, profiles_path
     client.post("/profiles", data={"name": "prod", "stack_file": str(stack),
@@ -199,16 +200,30 @@ def test_install_gojira_refuses_when_no_env_file(tmp_path):
 
 
 def test_install_gojira_refuses_when_no_checkout(tmp_path):
-    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(ns_exists=False))
+    from stack.clients import ToolError
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(ns_exists=False),
+                 latest=lambda: (_ for _ in ()).throw(ToolError("could not list the releases of gojira: no network")))
     p = site.profiles_path
     book = Profiles.load(p)
-    # no checkout AND no repos dir to fall back to: genuinely nowhere to install from
+    # no checkout, no repos dir to fall back to, and the newest release cannot
+    # be looked up (no network): genuinely nowhere to install from, said so
     book.profiles[0].gojira_repo = ""
     book.profiles[0].repos = ""
     book.save(p)
     r = site.post("/p/prod/install-gojira", follow_redirects=False)
     assert r.status_code == 422
-    assert "gojira_repo" in r.text or "Gojira checkout" in r.text
+    assert "no network" in r.text and "gojira.version" in r.text
+
+
+def test_install_gojira_refuses_a_developer_checkout_without_the_script(tmp_path):
+    site = _site(tmp_path, install=_fake_install(tmp_path), kubectl=_k8s(ns_exists=False))
+    p = site.profiles_path
+    book = Profiles.load(p)
+    book.profiles[0].gojira_repo = str(tmp_path / "not-a-gojira")
+    book.save(p)
+    r = site.post("/p/prod/install-gojira", follow_redirects=False)
+    assert r.status_code == 422
+    assert "gojira_repo" in r.text and "scripts/install.sh" in r.text
 
 
 # --- the happy path: install.sh runs as a subprocess, lines on the page ---
