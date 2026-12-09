@@ -876,13 +876,21 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             return notice(request, 422, f"no such env file: {env_path}", level="warn",
                           link=f"/p/{name}/env", link_text="Go to the env form")
         # the checkout: the profile's own, the repos dir's clone, or the release the
-        # stack file names, fetched now if it is not on this machine yet
+        # stack file names (else the newest), fetched now if it is not on this
+        # machine yet. The page named a release before the press (the pin, or the
+        # newest fetched so far); the press looks the newest up again, and a
+        # release published in between is said on the run, not silently installed.
+        named, how = gojira_release(profile, fetching=False) if not profile.gojira_repo else ("", "")
         try:
             repo = gojira_checkout(profile)
         except ToolError as exc:
-            return notice(request, 422, f"Install Gojira could not fetch Gojira: {exc}. The stack file names no "
-                                        "gojira.version, so the newest release is what it installs; name one to pin it",
+            why = (f"the stack file pins gojira.version: {named}" if how == "pinned"
+                   else "the stack file names no gojira.version, so the newest release is what it installs; "
+                        "name one to pin it")
+            return notice(request, 422, f"Install Gojira could not fetch Gojira: {exc}. {why}",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        installing = repo.name if repo is not None and repo.parent == gojira_cache("x").parent else ""
+        newer_than_named = installing if named and installing and installing != named else ""
         if repo is None or not (repo / "scripts" / "install.sh").exists():
             return notice(request, 422, f"Install Gojira needs a Gojira checkout: {repo or 'none'} has no "
                                         "scripts/install.sh (gojira_repo in Profile settings names a developer's "
@@ -902,6 +910,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             if pem.startswith("~"):
                 _envfile.save_env_file(env_path, {"GOJIRA_GITHUB_APP_PEM": str(Path(pem).expanduser())})
                 run.add("info", f"GOJIRA_GITHUB_APP_PEM was {pem}; written as its full path, which install.sh can read")
+            if newer_than_named:
+                run.add("info", f"{newer_than_named} was published after the page named {named}; installing it")
             run.add("info", f"running {repo / 'scripts' / 'install.sh'} under the env file {env_path}")
             rc = _run_install(repo, target_env, run)
             if rc != 0:

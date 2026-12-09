@@ -2,6 +2,7 @@
 once into a cache; the stranger clones nothing by hand (the stranger run,
 2026-11-30: a "Gojira checkout" box nobody could explain)."""
 
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -151,3 +152,35 @@ def test_a_fetch_that_fails_is_a_sentence_on_the_press_not_a_broken_add(tmp_path
     assert r.status_code == 303                                   # the profile is saved regardless
     r = site.post("/p/sandbox/install-gojira", follow_redirects=False)
     assert r.status_code == 422 and "no such tag" in r.text
+
+
+def test_a_failed_fetch_on_a_pinned_file_names_the_pin_not_a_missing_one(tmp_path, monkeypatch):
+    """Inkling's one finding on the first cut: the refusal said the file named no
+    gojira.version while the same page named v1.3.1."""
+    def fetch(version, dest):
+        raise ToolError(f"could not fetch Gojira {version}: no such tag")
+    site = _site(tmp_path, monkeypatch, fetch)                    # STACK pins v1.3.1
+    env = _env_with_an_app(tmp_path)
+    site.post("/profiles", data={"name": "sandbox", "stack_file": str(site.stack_file), "env_file": str(env)})
+    r = site.post("/p/sandbox/install-gojira", follow_redirects=False)
+    assert r.status_code == 422 and "no such tag" in r.text
+    assert "pins gojira.version: v1.3.1" in r.text and "names no gojira.version" not in r.text
+
+
+def test_a_release_published_after_the_page_named_one_is_said_on_the_run(tmp_path, monkeypatch):
+    """The page says what the press installs from what is fetched; the press looks
+    the newest up again. One published in between is installed and said."""
+    calls, newest = [], ["v1.9.0"]
+    site = _site(tmp_path, monkeypatch, _fake_fetch(calls), stack_text=NO_VERSION, latest=lambda: newest[0])
+    env = _env_with_an_app(tmp_path)
+    site.post("/profiles", data={"name": "sandbox", "stack_file": str(site.stack_file), "env_file": str(env)})
+    assert "Gojira v1.9.0, the newest release" in site.get("/p/sandbox").text
+    newest[0] = "v1.10.0"
+    r = site.post("/p/sandbox/install-gojira", follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert [v for v, _ in calls] == ["v1.9.0", "v1.10.0"]
+    line = "v1.10.0 was published after the page named v1.9.0; installing it"
+    deadline = time.monotonic() + 10
+    while line not in (page := site.get(r.headers["location"]).text) and time.monotonic() < deadline:
+        time.sleep(0.05)                                          # the run's thread writes the line
+    assert line in page
