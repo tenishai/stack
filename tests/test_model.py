@@ -80,7 +80,7 @@ def test_the_stranger_example_is_the_whole_stack_from_released_images():
     four = {"org": "myorg", "project": "my-proj", "region": "us-central1", "cluster": "gojira-sandbox"}
     s = Stack.load(ROOT / "examples" / "stack.yaml", four)
     assert [a.name for a in s.apps] == ["litellm", "cabal", "liminal", "kobo"]
-    assert s.gojira.version.startswith("v1."), "the stranger file names the Gojira release the page installs"
+    assert s.gojira.version == "", "the stranger file names no Gojira release: the page installs the newest"
     for app in s.apps:
         # a release registry, no version: Install deploys the newest release and
         # the pin lives in the deploy repo from then on

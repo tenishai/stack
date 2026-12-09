@@ -58,8 +58,8 @@
   </div>
   <div class="row">
     <div><label>Gojira checkout</label><input type="text" name="gojira_repo" value="{{ p.gojira_repo }}" placeholder="">
-      <p class="doc">A developer's own tenishai/gojira checkout. Empty = the release the stack file names
-        (<span class="mono">gojira.version</span>), fetched into <span class="mono">~/.cache/stack/gojira/&lt;version&gt;</span>.</p></div>
+      <p class="doc">A developer's own tenishai/gojira checkout. Empty = the newest release of tenishai/gojira, or the one
+        the stack file names as <span class="mono">gojira.version</span>, fetched into <span class="mono">~/.cache/stack/gojira/&lt;version&gt;</span>.</p></div>
   </div>
   {% endif %}
   {% if p %}

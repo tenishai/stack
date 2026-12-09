@@ -8,6 +8,14 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **No `gojira.version` means the newest release.** A stack file that names no
+  Gojira release gets the newest tag of tenishai/gojira (read from the
+  repository's tags when the profile is added or Install Gojira is pressed; a
+  render only names what is already fetched). The page says which release the
+  press installs and, on an installed cluster, when a newer one has been
+  fetched than the one running. `gojira.version: v1.6.1` still pins one on
+  purpose. `examples/stack.yaml` names none: the third thing the stranger file
+  carried that had to be bumped by hand on every release.
 - **The stack file stops carrying versions.** `image:` is where the install
   deploys from, a registry path with no tag; `releases:` (the old `source_image:`
   still reads) is where versions are published. On a fresh deploy repo, Install

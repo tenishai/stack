@@ -92,11 +92,18 @@ def ref_parts(image: str) -> tuple[str, str, str]:
 VERSION_TAG = re.compile(r"v?\d+(\.\d+)+")
 
 
+def newest_first(tags: list[str]) -> list[str]:
+    """The version-looking tags among `tags`, newest first: `v1.10.0` is newer
+    than `v1.9.0` (numbers, not letters), and anything that is not a version
+    (`latest`, a bare sha) is left out."""
+    tags = [t for t in tags if VERSION_TAG.fullmatch(t)]
+    tags.sort(key=lambda t: tuple(int(x) for x in re.findall(r"\d+", t)), reverse=True)
+    return tags
+
+
 def version_tags(crane: CraneClient, repo: str, limit: int = 20) -> list[str]:
     """The version-looking tags published at `repo`, newest first."""
-    tags = [t for t in crane.tags(repo) if VERSION_TAG.fullmatch(t)]
-    tags.sort(key=lambda t: tuple(int(x) for x in re.findall(r"\d+", t)), reverse=True)
-    return tags[:limit]
+    return newest_first(crane.tags(repo))[:limit]
 
 
 @dataclass

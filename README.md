@@ -188,8 +188,9 @@ contents. A profile's page shows what its stack file says, and its buttons:
 
 - **Install Gojira** — when the profile's context has no Gojira, or no cluster
   yet and the env file says terraform owns it, the page runs Gojira's own
-  `install.sh` from the release the stack file names (`gojira.version`, fetched
-  once into `~/.cache/stack/gojira/<version>`), with the env file the four things wrote. Its lines stream like any run's. On an installed Gojira the same
+  `install.sh` from the newest Gojira release (or the one the stack file pins
+  as `gojira.version`), fetched once into `~/.cache/stack/gojira/<version>`,
+  with the env file the four things wrote. Its lines stream like any run's. On an installed Gojira the same
   button reads "Run install.sh again": the upgrade path, idempotent.
 - **Check** — preflight. Tools on PATH, every file the stack file names,
   whether gh is logged in and its token sees the repos' orgs (a token with
