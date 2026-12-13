@@ -6,6 +6,13 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A repo that is not there is not a forward.** The Check's org-config row
+  read GitHub's 404 body (which `gh api` prints on stdout, past `--jq`) as the
+  name `<org>/kobo-config` forwards to, and failed the row on a fresh org
+  (the stranger run of 2026-12-13). Only an owner/name counts as an answer now.
+
 ### Changed
 
 - **Image apps need no deploy repo** (tenishai/gojira#198; Gojira v1.8.1 and
