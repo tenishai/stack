@@ -409,7 +409,11 @@ class KubectlCLI:
         return self._exists(ns, "configmap", name)
 
     def configmap_value(self, ns, name, key) -> str:
-        return self._k("-n", ns, "get", "configmap", name, "-o", f"jsonpath={{.data.{key}}}",
+        # A key with a dot (identity.toml) is a path step to JSONPath unless the
+        # dot is escaped: unescaped it read back empty, so every rerun rewrote
+        # cabal's configmap and restarted cabal (the stranger run, 2026-12-13).
+        path = key.replace(".", "\\.")
+        return self._k("-n", ns, "get", "configmap", name, "-o", f"jsonpath={{.data.{path}}}",
                        check=False).strip()
 
     def apply_configmap(self, ns, name, data) -> None:

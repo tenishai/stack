@@ -8,6 +8,18 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **A configmap key with a dot reads back.** The installer read
+  `cabal-config`'s `identity.toml` as `{.data.identity.toml}`, a two-step path
+  to JSONPath that always came back empty, so every rerun rewrote cabal's
+  configmap and restarted cabal. The dot is escaped now; an unchanged
+  configmap is left alone.
+- **Secrets before configmaps for an app without a repository.** A changed
+  configmap restarts the running app and waits for it; that pod must find its
+  Secrets (the stranger run of 2026-12-13 waited five minutes on a pod whose
+  Secret was not made yet).
+
+### Fixed
+
 - **A generated key is one a Fernet key reads.** `generate:N` wrote standard
   base64, which puts a `+` or `/` in three keys of four; cabal's master key is
   a Fernet key (url-safe base64) and cabal 0.7 refused to start on one (the

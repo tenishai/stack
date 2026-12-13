@@ -76,3 +76,30 @@ def test_a_front_door_that_drops_says_so():
     from stack.clients import ToolError
     with pytest.raises(ToolError, match="dropped the connection"):
         g.app(2)
+
+
+def test_a_dotted_configmap_key_is_read_back_by_its_name(monkeypatch):
+    """`{.data.identity.toml}` is a two-step path to JSONPath and reads back
+    empty, so every rerun rewrote cabal's configmap and restarted cabal."""
+    from stack.clients import KubectlCLI
+    k = KubectlCLI.__new__(KubectlCLI)
+    seen = []
+    monkeypatch.setattr(KubectlCLI, "_k", lambda self, *a, **kw: seen.append(a) or "body\n")
+    assert k.configmap_value("cabal", "cabal-config", "identity.toml") == "body"
+    assert seen[0][-1] == "jsonpath={.data.identity\\.toml}"
+
+
+def test_an_unchanged_configmap_is_left_alone_on_a_rerun(tmp_path):
+    """A value read back trimmed is not a change from the file's text with its
+    final newline: no rewrite, no restart."""
+    from tests.test_steps import _stack
+    (tmp_path / "identity.toml").write_text("[cabal]\nx = 1\n")
+    stack = _stack(tmp_path, [{"name": "cabal", "repo": "tenishai/cabal",
+                               "configmaps": {"cabal-config": {"identity.toml": "file:identity.toml"}}}])
+    kubectl = FakeKubectl(ready={"cabal": (1, 1)})
+    kubectl.configmaps[("cabal", "cabal-config")] = {"identity.toml": "[cabal]\nx = 1"}
+    kubectl.configmap_value = lambda ns, name, key: kubectl.configmaps[(ns, name)][key].strip()  # type: ignore[method-assign]
+    inst = Installer(stack, Clients(gojira=FakeGojira(), kubectl=kubectl, github=FakeGitHub()),
+                     Options(stack_dir=tmp_path, repo_root=tmp_path, say=lambda *_: None))
+    inst.apply_configmaps(stack.apps[0])
+    assert not [c for c in kubectl.calls if c.startswith(("configmap:", "restart"))]
