@@ -1182,7 +1182,12 @@ class Installer:
         keep.parent.mkdir(mode=0o700, exist_ok=True)
         if keep.exists():
             return keep.read_text()
-        value = base64.b64encode(_secrets.token_bytes(s.gen_bytes)).decode()
+        # URL-safe base64: the same bytes, written so a Fernet key reads them.
+        # cabal's master key is one (32 bytes, url-safe); standard base64 puts
+        # a "+" or "/" in three keys of four, and cabal 0.7 refused to start on
+        # one (the stranger run of 2026-12-13). Every other consumer takes any
+        # string, so one alphabet serves all.
+        value = base64.urlsafe_b64encode(_secrets.token_bytes(s.gen_bytes)).decode()
         fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(value)

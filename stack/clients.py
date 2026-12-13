@@ -114,6 +114,32 @@ class UpgradeUnsupported(ToolError):
     the upgrade lands the pin itself, the old way."""
 
 
+class _Reconnecting:
+    """The Gojira client's HTTP calls, each tried again once on a dropped
+    connection after the tunnel is reopened. Every call Gojira takes is
+    idempotent or answers the same twice (a GET; a POST that connects says
+    "already connected"; a provision or a contract is re-entrant)."""
+
+    def __init__(self, gojira: HttpGojira):
+        self._g = gojira
+
+    def _call(self, method: str, *args, **kwargs):
+        try:
+            return getattr(self._g._client, method)(*args, **kwargs)
+        except httpx.TransportError:
+            self._g._reconnect()
+            return getattr(self._g._client, method)(*args, **kwargs)
+
+    def get(self, *a, **k):
+        return self._call("get", *a, **k)
+
+    def post(self, *a, **k):
+        return self._call("post", *a, **k)
+
+    def put(self, *a, **k):
+        return self._call("put", *a, **k)
+
+
 class HttpGojira:
     """Gojira over HTTP, with the bearer token read from its own Secret.
 
@@ -126,23 +152,38 @@ class HttpGojira:
                  port: int = 18097):
         self._kubectl = kubectl
         self._ns = namespace
+        self._port = port
         self._pf: subprocess.Popen | None = None
         if not url:
             self._pf = kubectl.port_forward(namespace, "svc/gojira", port, 80)
             url = f"http://127.0.0.1:{port}"
         self.url = url.rstrip("/")
         self._token = kubectl.secret_value(namespace, "gojira-github-app", "api_token")
-        self._http = httpx.Client(base_url=self.url, timeout=600,
-                                  headers={"Authorization": f"Bearer {self._token}"})
+        self._client = httpx.Client(base_url=self.url, timeout=600,
+                                    headers={"Authorization": f"Bearer {self._token}"})
+        self._http = _Reconnecting(self)
+        self._wait_healthy()
+
+    def _wait_healthy(self) -> None:
         for _ in range(30):
             try:
-                if self._http.get("/healthz").status_code == 200:
-                    break
+                if self._client.get("/healthz").status_code == 200:
+                    return
             except httpx.HTTPError:
                 pass
             time.sleep(1)
-        else:
-            raise ToolError(f"Gojira at {self.url} did not answer /healthz")
+        raise ToolError(f"Gojira at {self.url} did not answer /healthz")
+
+    def _reconnect(self) -> None:
+        """The port-forward dropped (a fresh cluster's control plane settling;
+        the stranger run of 2026-12-13 lost it thirteen minutes into a run and
+        the run died on a connection reset). Open it again and wait for Gojira;
+        a front door given by URL has no tunnel to reopen."""
+        if self._pf is None:
+            raise ToolError(f"Gojira at {self.url} dropped the connection")
+        self._pf.terminate()
+        self._pf = self._kubectl.port_forward(self._ns, "svc/gojira", self._port, 80)
+        self._wait_healthy()
 
     def close(self) -> None:
         if self._pf:

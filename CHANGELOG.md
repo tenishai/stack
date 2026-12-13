@@ -6,6 +6,19 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A generated key is one a Fernet key reads.** `generate:N` wrote standard
+  base64, which puts a `+` or `/` in three keys of four; cabal's master key is
+  a Fernet key (url-safe base64) and cabal 0.7 refused to start on one (the
+  stranger run of 2026-12-13, CrashLoopBackOff). Generated values are url-safe
+  base64 now: the same bytes, an alphabet every consumer reads. A key already
+  in `.generated/` is kept as it is.
+- **A dropped tunnel to Gojira is reopened.** The port-forward the installer
+  talks to Gojira through dropped thirteen minutes into the same run and the
+  run died on a connection reset. Every call to Gojira is tried once more after
+  the tunnel is reopened and Gojira answers `/healthz`.
+
 ### Changed
 
 - **Image apps need no deploy repo** (tenishai/gojira#198; Gojira v1.8.1 and
