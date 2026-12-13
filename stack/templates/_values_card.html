@@ -15,7 +15,7 @@
             {% for o in org_offered %}<option value="{{ o }}"{% if o == values.org %} selected{% endif %}>{{ o }}</option>{% endfor %}
           </select>
           {% else %}<input type="text" name="org" value="{{ values.org or '' }}" placeholder="acme">{% endif %}
-          <p class="doc">The organizations gh on this machine belongs to. The install makes its repos there: one deploy repo per app, kobo's config repo, and each agent's repo. A personal account is the same shape but has not been tried.</p></div>
+          <p class="doc">The organizations gh on this machine belongs to. kobo makes its repos there: its config repo, its skills repo, and one repo per agent the room creates. The apps themselves need none (Gojira deploys each from its contract, unless the stack file gives it a deploy_repo:). A personal account is the same shape but has not been tried.</p></div>
         {% set project_ids = projects | map(attribute='projectId') | list %}
         {% set project_offered = projects + ([{'projectId': values.project, 'name': ''}] if values.project and values.project not in project_ids else []) %}
         <div class="knob"><label>GCP project</label>

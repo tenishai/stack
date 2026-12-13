@@ -140,3 +140,15 @@ def test_secrets_come_before_configmaps(home):
     _run(home, _stack(home, [_cabal(configmaps={"cabal-config": {"identity.toml": "file:identity.toml"}})]),
          kubectl=kubectl, crane=_crane())
     assert kubectl.calls.index("secret:cabal/cabal-secrets") < kubectl.calls.index("configmap:cabal/cabal-config")
+
+
+def test_the_page_says_the_pin_is_gojiras_and_no_repo_is_made():
+    """The stranger run's page still said "one deploy repo per app" and "the
+    deploy repo pins" for apps that have none."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "stack" / "templates"
+    values = (root / "_values_card.html").read_text()
+    profile = (root / "profile.html").read_text()
+    assert "one deploy repo per app" not in values
+    assert "Gojira holds the pin" in profile and "the PRs a run opens" not in profile
+    assert "clones them, pushes setup branches" not in profile

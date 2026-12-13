@@ -544,7 +544,8 @@ class Installer:
             kept = DIGEST.search(m.group(0))
             self._pins[app.name] = kept.group(1) if kept else ""
             note = m.group(0).split("#", 1)[1].strip() if "#" in m.group(0) else ""
-            self.report.note(f"{app.name}: the deploy repo's pin is kept" + (f" ({note})" if note else ""),
+            where = "the deploy repo's" if app.deploy_repo else "Gojira's contract's"
+            self.report.note(f"{app.name}: {where} pin is kept" + (f" ({note})" if note else ""),
                              self.o.say)
             return m.group(0)
         if app.carries_version or not app.releases:
