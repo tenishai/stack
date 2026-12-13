@@ -6,6 +6,16 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **The page says what an app without a repository is.** The GitHub
+  organization's help, the GitHub App card, the Apps section's intro, the
+  Version column and the run's "pin is kept" line still described one deploy
+  repo per app (the stranger run of 2026-12-13 read them beside "no
+  repository"). They now say the apps need none, the pin is in Gojira's
+  contract, and the org and the App are for kobo's own repos and any
+  `deploy_repo:` app.
+
 ### Fixed
 
 - **A configmap key with a dot reads back.** The installer read

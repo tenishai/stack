@@ -56,8 +56,9 @@
        the install will act as is verified. Done runs the three checks and stores
        only the id and the pem path in the install's env file. #}
     <div class="card app-card">
-      <p style="margin:0 0 8px">Gojira acts on your GitHub repos as a <strong>GitHub App</strong>: it clones them, pushes setup branches and
-        opens pull requests. Make the App once, in your organization; the page then shows Install Gojira.</p>
+      <p style="margin:0 0 8px">Gojira and the room act on GitHub as a <strong>GitHub App</strong>. The apps in this file need no
+        repository; the App is for the room's own repos (its config, its skills, one per agent) and for any app the file gives a
+        <span class="mono">deploy_repo:</span>. Make it once, in your organization; the page then shows Install Gojira.</p>
       <ol class="app-steps" style="margin:0 0 12px; padding-left:20px; font-size:13.5px">
         <li>Create it: <a href="https://github.com/organizations/{{ stack_org }}/settings/apps/new" target="_blank" rel="noopener">github.com/organizations/{{ stack_org }}/settings/apps/new</a></li>
         <li>Name it <span class="mono">gojira-{{ stack_org }}</span>; give it the repository permissions below and <strong>no</strong> account permissions; leave the webhook off</li>
@@ -152,7 +153,7 @@
     <span class="stage-num">2</span>
     <div class="stage-meta">
       <h2 class="stage-title">Apps <span class="badge b-info">{{ stack.apps | length }} apps</span></h2>
-      <p class="stage-purpose">Upgrades happen here, one app at a time: pick a release, confirm its backup if it has data, press. Pressing is the review: the PRs a run opens on the install's own repos are merged by the run and linked in its lines.</p>
+      <p class="stage-purpose">Upgrades happen here, one app at a time: pick a release, confirm its backup if it has data, press. Gojira copies the release, pins it in the contract it holds and rolls the app; an app with a deploy_repo: gets the pin as a commit there.</p>
     </div>
   </div>
   <div class="stage-body flush">
@@ -167,7 +168,7 @@
           {% if a.door %}<form method="post" action="/p/{{ profile.name }}/open/{{ a.name }}" class="inline" target="_blank" style="display:inline;margin-left:6px"><button type="submit" class="quiet" title="port-forward to its Service on this machine and open it">Open</button></form>{% endif %}</td>
         <td class="repo mono">{% if a.from_contract %}<span class="muted" title="Gojira deploys it from the contract the installer sends: no repository, no setup PR, no Actions run">no repository</span>{% else %}{{ a.connected_repo }}{% endif %}{% if a.image %}<span class="src">from {{ a.repo }}</span>{% endif %}</td>
         {% if a.image %}{% set tag, digest = a.image | image_parts %}
-        <td class="image mono"><span class="tag">{{ tag or ('by digest' if digest else 'the deploy repo pins') }}</span>{% if digest %}<span class="digest" title="{{ digest }}">{{ digest[:19] }}…</span>{% endif %}</td>
+        <td class="image mono"><span class="tag">{{ tag or ('by digest' if digest else ('the deploy repo pins' if a.deploy_repo else 'Gojira holds the pin')) }}</span>{% if digest %}<span class="digest" title="{{ digest }}">{{ digest[:19] }}…</span>{% endif %}</td>
         {% else %}
         <td class="image"><span class="tag muted" style="font-weight:400">built from source</span></td>
         {% endif %}
