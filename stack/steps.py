@@ -308,8 +308,10 @@ class Installer:
         the pods ready. No repository, no setup PR, no Actions run to watch."""
         self.c.kubectl.ensure_namespace(app.namespace)
         self.apply_cluster_objects(app)
-        self.apply_configmaps(app)
+        # Secrets before configmaps: a changed configmap restarts a running app
+        # and waits for it, and that pod must find its Secrets.
         self.apply_secrets(app)
+        self.apply_configmaps(app)
         row = self.connect_contract(app)
         row = self.wait_provisioned(row)
         if row.status == FAILED:
@@ -667,7 +669,10 @@ class Installer:
         for name, keys in app.configmaps.items():
             data = {k: self.resolve(app, s, f"configmap {name}/{k}") for k, s in keys.items()}
             if self.c.kubectl.configmap_exists(app.namespace, name):
-                changed = [k for k, v in data.items() if self.c.kubectl.configmap_value(app.namespace, name, k) != v]
+                # configmap_value trims what it reads; compare trimmed, or a file's
+                # final newline is a change on every rerun.
+                changed = [k for k, v in data.items()
+                           if self.c.kubectl.configmap_value(app.namespace, name, k) != v.strip()]
                 if not changed:
                     self.report.note(f"{app.name}: configmap {name} exists", self.o.say)
                     continue

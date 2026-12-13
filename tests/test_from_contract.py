@@ -128,3 +128,15 @@ def test_the_check_says_no_repository_for_such_an_app(home):
     rows = check_github(stack, FakeGitHub())
     assert any(r.what == "cabal: no repository" and r.status == "ok" for r in rows)
     assert not any(r.what.startswith("gh: ") for r in rows)
+
+
+def test_secrets_come_before_configmaps(home):
+    """A changed configmap restarts a running app and waits for it; that pod
+    must find its Secrets (the stranger run: cabal's restart waited on a pod
+    whose Secret was not made yet)."""
+    _upstream(home)
+    (home / "identity.toml").write_text("[cabal]\n")
+    kubectl = FakeKubectl()
+    _run(home, _stack(home, [_cabal(configmaps={"cabal-config": {"identity.toml": "file:identity.toml"}})]),
+         kubectl=kubectl, crane=_crane())
+    assert kubectl.calls.index("secret:cabal/cabal-secrets") < kubectl.calls.index("configmap:cabal/cabal-config")
