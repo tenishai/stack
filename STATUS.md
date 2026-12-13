@@ -6,6 +6,19 @@ the 11 round re-proved the install/check fixes on a real cluster and found
 two live defects 5e4e998 still carried (both now fixed, plus mypy in the gate).
 
 ## Done
+- **Image apps without a deploy repo** (2026-12-13, Ember; tenishai/gojira#198
+  increment 1 + base files, Gojira v1.8.1). `App.from_contract` (image, no
+  deploy_repo); `Installer.install_from_contract` (namespace → cluster objects →
+  configmaps → Secrets → `connect_contract` → `wait_provisioned` → `wait_ready` →
+  bootstrap/setup); `contract_for` = `deploy_repo_files` minus Gojira-generated
+  base files and the kustomization; `connect_contract` sends a changed contract
+  or file set with `set_contract`, else provisions only when failed or named;
+  `_upgrade_from_contract` reads the pin from `GojiraClient.contract_of`.
+  `HttpGojira.connect_contract/contract_of/set_contract`; `KubectlClient.ensure_namespace`;
+  preflight says "no repository". `examples/stack.yaml` has no deploy repos.
+  tests/test_from_contract.py (7; the branch and the secrets-first order each
+  mutation-checked). Proven on dev with Gojira alone (hello-contract, 2026-12-13);
+  the stack run against it waits for v1.8.1.
 - **No `gojira.version` means the newest release** (2026-12-09, Ember; the third
   hand-fiddling item). `ui.latest_gojira_release` reads tenishai/gojira's tags
   (`git ls-remote`, public) and `steps.newest_first` orders them; `gojira_release`

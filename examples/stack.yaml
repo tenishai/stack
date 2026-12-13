@@ -4,11 +4,12 @@
 # organization), {project} (your GCP project), {region} and {cluster} — and the
 # profile in `stack ui` fills them (the command line: --set org=… and so on).
 # Read docs/install.md: it goes from an empty project to the room in order.
-# Nothing here is built. Every app is a release image on ghcr; each gets a small
-# deploy repo of yours (gojira.yaml + the upstream's k8s/base) that the installer
-# creates and Gojira connects. This file carries no versions: Install deploys the
-# newest release of each app (pin one on purpose with `version:`), the pin lives
-# in the deploy repo, and upgrades are a press on Gojira's app page from then on.
+# Nothing here is built and no repository is made. Every app is a release image
+# on ghcr: the installer sends Gojira its contract and the upstream's own
+# k8s/base files, and Gojira copies the image and applies it (Gojira v1.8.1 and
+# later). This file carries no versions: Install deploys the newest release of
+# each app (pin one on purpose with `version:`), the pin lives in the contract
+# Gojira holds, and upgrades are a press on Gojira's app page from then on.
 # Nothing secret is in this file:
 # the keys are generated into .generated/ (mode 600, gitignored) and the one file
 # you bring is your GitHub App's private key.
@@ -33,12 +34,11 @@ cluster:
 
 apps:
   - name: litellm
-    repo: tenishai/litellm-deploy                 # the upstream: its k8s/base travels into the deploy repo
+    repo: tenishai/litellm-deploy                 # the upstream: its gojira.yaml and own k8s/base files travel to Gojira
     # image: is where the install deploys from (here the release registry itself);
     # releases: is where new versions are published. No tag: the newest release.
     image: ghcr.io/tenishai/litellm-deploy
     releases: ghcr.io/tenishai/litellm-deploy
-    deploy_repo: "{org}/infra-litellm-deploy"       # created if missing; gojira.yaml + k8s/base, nothing else
     workload_class: web
     contract:
       identity: { gcp_roles: [roles/aiplatform.user] }   # the proxy calls Vertex as its own account
@@ -51,7 +51,6 @@ apps:
     repo: tenishai/cabal
     image: ghcr.io/tenishai/cabal          # 0.5.2 and later carry liminal's client, which the [liminal] block in cabal-identity.toml needs
     releases: ghcr.io/tenishai/cabal
-    deploy_repo: "{org}/infra-cabal-deploy"
     bootstrap: cabal           # catch the bootstrap code from its log, log in, mint the tokens below
     configmaps:
       cabal-config:
@@ -65,7 +64,6 @@ apps:
     repo: tenishai/liminal
     image: ghcr.io/tenishai/liminal
     releases: ghcr.io/tenishai/liminal
-    deploy_repo: "{org}/infra-liminal-deploy"
     secrets:
       liminal-secrets:
         LIMINAL_CABAL_TOKEN: cabal-token:service:liminal:secrets-fetch   # the gateway fetches vendor credentials from cabal with it
@@ -74,7 +72,6 @@ apps:
     repo: tenishai/kobo
     image: ghcr.io/tenishai/kobo
     releases: ghcr.io/tenishai/kobo
-    deploy_repo: "{org}/infra-kobo-deploy"
     cluster_objects: [k8s/cluster/rbac.yaml]     # the ClusterRole kobo-room, which Gojira binds via cluster_roles
     contract:
       # The room makes agents: it creates their service accounts and grants them

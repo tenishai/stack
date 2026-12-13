@@ -64,8 +64,32 @@ class FakeGojira:
         self._apps[app_id].status = self.sync_outcome.get(app_id, "active")
         return self._apps[app_id]
 
+    # apps without a repository (gojira#198): name -> (contract, base_files)
+    def connect_contract(self, name, contract, base_files, environment, namespace):
+        self.calls.append(f"connect_contract:{name}")
+        if not getattr(self, "contracts_supported", True):
+            raise ToolError(f"connect {name}: this Gojira predates apps without a repository (v1.8.1)")
+        self.contracts = getattr(self, "contracts", {})
+        row = AppRow(id=len(self._apps) + 1, name=name, status=self.connect_outcome.get(name, ("active", ""))[0])
+        self._apps[row.id] = row
+        self.contracts[row.id] = (contract, dict(base_files))
+        return row
+
+    def contract_of(self, app_id):
+        return getattr(self, "contracts", {}).get(app_id, ("", {}))
+
+    def set_contract(self, app_id, contract, base_files):
+        self.calls.append(f"set_contract:{app_id}")
+        self.contracts[app_id] = (contract, dict(base_files))
+        outcomes = self.provision_outcomes.get(app_id, [])
+        self._apps[app_id].status = outcomes.pop(0) if outcomes else "active"
+
     def upgrade(self, app_id, image):
         self.calls.append(f"upgrade:{app_id}:{image}")
+        if app_id in getattr(self, "contracts", {}):
+            import re as _re
+            c, b = self.contracts[app_id]
+            self.contracts[app_id] = (_re.sub(r"(?m)^image:.*$", f"image: {image}", c, count=1), b)
         if not self.upgrade_supported:
             from stack.clients import UpgradeUnsupported
             raise UpgradeUnsupported("no image upgrade route")
@@ -117,6 +141,10 @@ class FakeKubectl:
     def apply_secret(self, ns, name, data):
         self.calls.append(f"secret:{ns}/{name}")
         self.secrets[(ns, name)] = dict(data)
+
+    def ensure_namespace(self, ns):
+        self.calls.append(f"ns:{ns}")
+        self.ns_set.add(ns)
 
     def configmap_exists(self, ns, name):
         return (ns, name) in self.configmaps

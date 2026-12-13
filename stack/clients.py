@@ -94,8 +94,19 @@ class GojiraClient(Protocol):
     def provision(self, app_id: int) -> None: ...
     def sync(self, app_id: int) -> AppRow: ...
     def upgrade(self, app_id: int, image: str) -> AppRow: ...
+    def connect_contract(self, name: str, contract: str, base_files: dict[str, str], environment: str,
+                         namespace: str) -> AppRow: ...
+    def contract_of(self, app_id: int) -> tuple[str, dict[str, str]]: ...
+    def set_contract(self, app_id: int, contract: str, base_files: dict[str, str]) -> None: ...
     def api_token(self) -> str: ...
     def health(self) -> dict: ...
+
+
+def _error(r) -> str:
+    try:
+        return str(r.json().get("error") or r.text[:200])
+    except ValueError:
+        return r.text[:200]
 
 
 class UpgradeUnsupported(ToolError):
@@ -177,6 +188,30 @@ class HttpGojira:
             raise ToolError(f"connect {name}: {r.status_code} {r.json().get('error', r.text[:200])}")
         return self.app(r.json()["id"])
 
+    def connect_contract(self, name, contract, base_files, environment, namespace) -> AppRow:
+        """An app with no repository (gojira#198): Gojira stores the contract and
+        the base files, copies the image and applies it. A Gojira from before
+        that refuses the body for its missing repo_full_name."""
+        r = self._http.post("/api/v1/apps", json={
+            "name": name, "contract": contract, "base_files": base_files,
+            "environments": [{"name": environment, "namespace": namespace}],
+        })
+        if r.status_code == 422 and "repo_full_name" in r.text and "contract" not in r.text:
+            raise ToolError(f"connect {name}: this Gojira predates apps without a repository (v1.8.1); "
+                            "press Run install.sh again for a newer Gojira, or give the app a deploy_repo:")
+        if r.status_code >= 400:
+            raise ToolError(f"connect {name}: {r.status_code} {_error(r)}")
+        return self.app(r.json()["id"])
+
+    def contract_of(self, app_id: int) -> tuple[str, dict[str, str]]:
+        body = self._http.get(f"/api/v1/apps/{app_id}").json()
+        return body.get("contract") or "", body.get("base_files") or {}
+
+    def set_contract(self, app_id: int, contract: str, base_files: dict[str, str]) -> None:
+        r = self._http.put(f"/api/v1/apps/{app_id}/contract", json={"contract": contract, "base_files": base_files})
+        if r.status_code >= 400:
+            raise ToolError(f"new contract for app {app_id}: {r.status_code} {_error(r)}")
+
     def provision(self, app_id: int) -> None:
         r = self._http.post(f"/api/v1/apps/{app_id}/provision")
         if r.status_code >= 400:
@@ -216,6 +251,7 @@ class KubectlClient(Protocol):
     def secret_exists(self, ns: str, name: str) -> bool: ...
     def secret_value(self, ns: str, name: str, key: str) -> str: ...
     def apply_secret(self, ns: str, name: str, data: dict[str, str]) -> None: ...
+    def ensure_namespace(self, ns: str) -> None: ...
     def configmap_exists(self, ns: str, name: str) -> bool: ...
     def configmap_value(self, ns: str, name: str, key: str) -> str: ...
     def apply_configmap(self, ns: str, name: str, data: dict[str, str]) -> None: ...
@@ -321,6 +357,12 @@ class KubectlCLI:
                "metadata": {"name": name, "namespace": ns},
                "data": {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}}
         self._k("apply", "-f", "-", stdin=json.dumps(doc))
+
+    def ensure_namespace(self, ns) -> None:
+        # Applied, not created: present is fine. Gojira's own namespace step
+        # puts its labels on it when it provisions.
+        self._k("apply", "-f", "-", stdin=json.dumps(
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns}}))
 
     def configmap_exists(self, ns, name) -> bool:
         return self._exists(ns, "configmap", name)

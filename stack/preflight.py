@@ -81,7 +81,7 @@ def check_files(stack: Stack, target: Target) -> list[Check]:
 def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = []
     needed = ["kubectl", "gh"]
-    if any(a.deploy_repo for a in stack.apps):
+    if any(a.image for a in stack.apps):
         needed.append("crane")
     for tool in needed:
         path = which(tool)
@@ -243,11 +243,15 @@ def check_github(stack: Stack, github: GitHubClient) -> list[Check]:
         out.append(Check("gh login", "ok", f"logged in as {github.login()}"))
     except ToolError as exc:
         return [Check("gh login", "fail", str(exc))]
-    for org in sorted({a.connected_repo.split("/")[0] for a in stack.apps}):
+    for org in sorted({a.connected_repo.split("/")[0] for a in stack.apps if a.connected_repo}):
         why = github.org_access(org)
         out.append(Check(f"gh: {org}", "fail", why) if why else Check(f"gh: {org}", "ok", "repos visible"))
     for app in stack.apps:
         repo = app.connected_repo
+        if app.from_contract:
+            out.append(Check(f"{app.name}: no repository", "ok",
+                             f"Gojira deploys {app.image} from the contract the installer sends"))
+            continue
         if github.repo_exists(repo):
             out.append(Check(f"{app.name}: {repo}", "ok"))
         elif app.deploy_repo:
@@ -342,6 +346,15 @@ class _NoGojira(GojiraClient):
         raise ToolError(f"no app {app_id}")
 
     def upgrade(self, app_id: int, image: str) -> AppRow:
+        raise ToolError("no Gojira on this cluster")
+
+    def connect_contract(self, name, contract, base_files, environment, namespace) -> AppRow:
+        raise ToolError("no Gojira on this cluster")
+
+    def contract_of(self, app_id: int) -> tuple[str, dict[str, str]]:
+        raise ToolError(f"no app {app_id}")
+
+    def set_contract(self, app_id: int, contract: str, base_files: dict[str, str]) -> None:
         raise ToolError("no Gojira on this cluster")
 
     def api_token(self) -> str:
