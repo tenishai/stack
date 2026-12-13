@@ -446,3 +446,16 @@ def test_a_cluster_object_with_no_clone_is_read_from_github_not_a_stop(tmp_path)
     rows = check_files(Stack.load(f), Target(stack_file=f, repos=tmp_path / "nowhere"))
     row = next(r for r in rows if r.what == "kobo: k8s/cluster/rbac.yaml")
     assert row.status == "ok" and "read from tenishai/kobo on GitHub" in row.detail
+
+
+def test_a_repo_that_is_not_there_is_not_a_forward(monkeypatch):
+    """gh api prints GitHub's 404 body on stdout and --jq skips it: the check
+    read that JSON as the name the repo forwards to and failed the row on the
+    stranger run of 2026-12-13, where the repo had just been deleted."""
+    from stack.clients import GhCLI
+    gh = GhCLI.__new__(GhCLI)
+    body = '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/repos/repos#get-a-repository","status":"404"}'
+    monkeypatch.setattr(GhCLI, "_gh", lambda self, *a, **k: body)
+    assert gh.repo_resolves("tenishai/kobo-config") == ""
+    monkeypatch.setattr(GhCLI, "_gh", lambda self, *a, **k: "tenishai/kobo-config-old\n")
+    assert gh.repo_resolves("tenishai/kobo-config") == "tenishai/kobo-config-old"

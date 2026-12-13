@@ -18,6 +18,10 @@ releases yet; everything is under Unreleased.
   talks to Gojira through dropped thirteen minutes into the same run and the
   run died on a connection reset. Every call to Gojira is tried once more after
   the tunnel is reopened and Gojira answers `/healthz`.
+- **A repo that is not there is not a forward.** The Check's org-config row
+  read GitHub's 404 body (which `gh api` prints on stdout, past `--jq`) as the
+  name `<org>/kobo-config` forwards to, and failed the row on a fresh org
+  (the stranger run of 2026-12-13). Only an owner/name counts as an answer now.
 
 ### Changed
 
