@@ -5,7 +5,7 @@ room is one kobo install, set up for one organisation.) Every
 step says what it needs from you and what it leaves behind. Most of it is one
 command; the pauses are where only you can act (a GitHub App, an approval).
 The file you drive it with is [examples/stack.yaml](../examples/stack.yaml):
-every app from a published image, each with a small deploy repo of yours.
+every app from a published image, deployed by Gojira from its contract (no repository of yours).
 
 ## What you end up with
 
@@ -27,7 +27,7 @@ registry and applies the manifests. Nothing is built.
 | You need | Notes |
 |---|---|
 | A GCP project with billing, and Owner on it | A throwaway. Gojira's identity gets broad IAM in it, and so does the room's. Fine for a sandbox and nowhere else. |
-| A GitHub organization you administer | The deploy repos, kobo's config repo and every agent repo are created there. |
+| A GitHub organization you administer | kobo's config repo and every agent repo are created there. The apps themselves need no repository. |
 | `git`, `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
 | `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. |
 | About an hour | Gojira's install is sixteen minutes of it; the rest is reading. |
@@ -86,9 +86,9 @@ Gojira acts on your repos as a GitHub App, and so does the room. One App serves
 both. The page shows a card with the link to create it in your organization and
 the exact permissions (read from Gojira's
 [github-app-setup.md](https://github.com/tenishai/gojira/blob/main/docs/github-app-setup.md)).
-Install it on **all repositories** of the org: the deploy repos do not exist
-yet, kobo's config repo does not either, and every agent the room makes is a
-new repo. Download the private key, put it somewhere only you read
+Install it on **all repositories** of the org: kobo's config repo does not
+exist yet, and every agent the room makes is a new repo. (The apps themselves
+need no repository: Gojira deploys them from their contracts.) Download the private key, put it somewhere only you read
 (`chmod 600`), and type the App's id and the key's path on the card. **Done**
 checks the key answers for that id and the installation covers the org, and
 stores only the id and the path in the env file. The installation id is read
@@ -119,10 +119,11 @@ its lines as they happen. From a terminal it is:
 What you will see, in order:
 
 1. The cluster is registered under the name you gave (on a second press: "exists").
-2. **litellm**: the deploy repo `<org>/infra-litellm-deploy` is created and filled,
-   Gojira connects it and opens a setup PR on it; the run merges it (the press is
-   the review: the repo exists for exactly this content). Its CI copies the image
-   and applies; pods come up.
+2. **litellm**: its namespace and Secret first, then the installer sends Gojira
+   the contract (the upstream's gojira.yaml with this install's facts merged in,
+   the newest release pinned) and the upstream's own k8s/base files. Gojira copies
+   the image into your registry by digest, applies it and waits for the pods. No
+   repository is made, no pull request, no Actions run.
 3. **cabal**: the same, then the installer catches cabal's one-time bootstrap
    code from its log, logs in with it, and mints the tokens liminal and kobo
    will hold.
@@ -179,11 +180,11 @@ operator named, and press Install on kobo.
 ## Upgrading
 
 Open the app on Gojira's page, pick the release, press *Upgrade to*. Gojira
-copies the image into the install's registry, writes the pin into the deploy
-repo as itself, applies, waits for the roll and records who pressed; nothing of
-yours runs in GitHub Actions and nothing is installed on the laptop. The stack
+copies the image into the install's registry, writes the pin into the contract
+it holds, applies, waits for the roll and records who pressed; nothing of yours
+runs in GitHub Actions and nothing is installed on the laptop. The stack
 file carries no version, so there is nothing in it to bring up to date
-afterwards, and a later Install press keeps the pin the deploy repo has. The
+afterwards, and a later Install press keeps the pin Gojira holds. The
 UI's release picker and `stack upgrade stack.yaml <app> --to <tag>` are the same
 press from this machine. To hold an app at a release on purpose, give it
 `version: <tag>` in the stack file: Install writes that one. See the README.
@@ -191,6 +192,6 @@ press from this machine. To hold an app at a release on purpose, give it
 ## Removing it
 
 `make uninstall` in your Gojira checkout removes the apps, their identities and
-namespaces, and Gojira; `--purge` the cluster too. The deploy repos, kobo's
+namespaces, and Gojira; `--purge` the cluster too. kobo's
 config repo and the buckets stay yours to delete. See Gojira's install guide,
 "Removing it".

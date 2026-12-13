@@ -133,6 +133,19 @@ that directory's kustomization; Gojira keeps only resources a kustomization
 names, so a file that isn't listed would sit in the repo and leave the build.
 A base file may not share a name with one of the upstream's own.
 
+**Without a deploy repo** (Gojira v1.8.1 and later, tenishai/gojira#198): leave
+`deploy_repo:` out and no repository is made at all. The installer builds the
+same contract it would have written into the deploy repo (the upstream's
+gojira.yaml, `contract:` merged in, the pin resolved the same way) and sends it
+to Gojira with the upstream's own `k8s/base` files (not the ones Gojira
+generated, which carry its header) and your `base_files:`. Gojira stores them,
+copies the image into its registry by digest, applies it and waits for the roll.
+The namespace, configmaps and Secrets are made before that, since Gojira's
+deploy waits for the pods to be ready. A rerun sends nothing unless the contract
+or a file changed; a press on Gojira's page moves the pin in the contract it
+holds, and a later Install keeps it. `examples/stack.yaml` is written this way.
+An older Gojira refuses the request, and the run says so.
+
 ```yaml
     base_files: [prod/kobo/externalsecret-okta.yaml]
 ```

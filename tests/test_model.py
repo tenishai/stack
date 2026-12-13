@@ -83,10 +83,10 @@ def test_the_stranger_example_is_the_whole_stack_from_released_images():
     assert s.gojira.version == "", "the stranger file names no Gojira release: the page installs the newest"
     for app in s.apps:
         # a release registry, no version: Install deploys the newest release and
-        # the pin lives in the deploy repo from then on
+        # the pin lives in the contract Gojira holds from then on
         assert app.image.startswith("ghcr.io/tenishai/"), app.name
         assert not app.pinned, f"{app.name}: the example carries a version"
-        assert app.deploy_repo == f"myorg/infra-{app.name}-deploy"
+        assert app.from_contract and not app.deploy_repo   # Gojira deploys it from its contract (gojira#198)
         assert app.releases == app.image
     liminal = s.apps[2]
     tok = liminal.secrets["liminal-secrets"]["LIMINAL_CABAL_TOKEN"]
@@ -106,14 +106,22 @@ def test_the_example_holds_no_secret_values(example):
                 assert Source.parse(value).kind != "literal", "a literal in a Secret is a value in git"
 
 
-def test_a_deploy_repo_needs_an_image_and_contract_needs_a_deploy_repo():
+def test_a_deploy_repo_needs_an_image_and_contract_needs_an_image():
     base = {"name": "cabal", "repo": "tenishai/cabal"}
     with pytest.raises(ValueError, match="deploy_repo needs image"):
         App.model_validate({**base, "deploy_repo": "acme/cabal-deploy"})
-    with pytest.raises(ValueError, match="contract: is for a deploy_repo"):
+    with pytest.raises(ValueError, match="contract: is for an image app"):
         App.model_validate({**base, "contract": {"env": {"X": "1"}}})
     with pytest.raises(ValueError):
         App.model_validate({**base, "image": "r/x:1", "deploy_repo": "not-a-repo"})
     app = App.model_validate({**base, "image": "r/x:1", "deploy_repo": "acme/cabal-deploy"})
-    assert app.connected_repo == "acme/cabal-deploy"
+    assert app.connected_repo == "acme/cabal-deploy" and not app.from_contract
     assert App.model_validate(base).connected_repo == "tenishai/cabal"
+
+
+def test_an_image_without_a_deploy_repo_is_deployed_from_a_contract():
+    """gojira#198: no repository at all; Gojira holds the contract."""
+    app = App.model_validate({"name": "cabal", "repo": "tenishai/cabal", "image": "ghcr.io/tenishai/cabal",
+                              "releases": "ghcr.io/tenishai/cabal", "contract": {"env": {"X": "1"}},
+                              "base_files": ["prod/es.yaml"]})
+    assert app.from_contract and app.connected_repo == ""

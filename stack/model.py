@@ -143,6 +143,12 @@ class App(BaseModel):
     # `contract` keys are merged last into that gojira.yaml (env, identity,
     # ...): the install's facts, which the upstream's contract cannot know. A
     # key set to null removes the upstream's key (steps.merge_contract).
+    #
+    # `image:` without `deploy_repo:` (gojira#198, Gojira v1.8.1 and later):
+    # no repository at all. The installer sends Gojira the contract it would
+    # have written into a deploy repo, and the upstream's own k8s/base files
+    # beside it; Gojira stores them, copies the image and applies it. No
+    # repo, no setup PR, no Actions run.
     image: str = ""
     deploy_repo: str = Field(default="", pattern=r"^$|^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
     contract: dict = {}
@@ -196,14 +202,15 @@ class App(BaseModel):
             self.namespace = self.name
         if self.deploy_repo and not self.image:
             raise ValueError(f"{self.name}: deploy_repo needs image: (the published image the deploy repo names)")
-        if self.contract and not self.deploy_repo:
-            raise ValueError(f"{self.name}: contract: is for a deploy_repo the installer writes; edit {self.repo}'s gojira.yaml instead")
-        if self.releases and not self.deploy_repo:
-            raise ValueError(f"{self.name}: releases: is for an image app (set image: and deploy_repo:)")
+        if self.contract and not self.image:
+            raise ValueError(f"{self.name}: contract: is for an image app the installer writes the contract of; "
+                             f"edit {self.repo}'s gojira.yaml instead")
+        if self.releases and not self.image:
+            raise ValueError(f"{self.name}: releases: is for an image app (set image:)")
         if self.version and not self.releases:
             raise ValueError(f"{self.name}: version: is a tag at releases:, and the app names no releases:")
-        if self.base_files and not self.deploy_repo:
-            raise ValueError(f"{self.name}: base_files: go into a deploy_repo the installer writes; "
+        if self.base_files and not self.image:
+            raise ValueError(f"{self.name}: base_files: go beside the contract of an image app; "
                              f"add them to {self.repo}'s k8s/base instead")
         names = [Path(f).name for f in self.base_files]
         if len(names) != len(set(names)):
@@ -215,7 +222,7 @@ class App(BaseModel):
         _, tag, digest = _image_parts(self.image)
         if tag and not self.version:
             self.version = tag
-        if self.deploy_repo and not self.releases and not tag and not digest:
+        if self.image and not self.releases and not tag and not digest:
             raise ValueError(f"{self.name}: image: {self.image} has no tag and the app names no releases: "
                              "to resolve one from")
         return self
@@ -239,8 +246,16 @@ class App(BaseModel):
         return bool(tag or digest)
 
     @property
+    def from_contract(self) -> bool:
+        """Deployed by Gojira from a contract, with no repository (gojira#198)."""
+        return bool(self.image and not self.deploy_repo)
+
+    @property
     def connected_repo(self) -> str:
-        """The repo Gojira connects: the deploy repo when there is one."""
+        """The repo Gojira connects: the deploy repo when there is one; ""
+        for an app deployed from a contract, which has none."""
+        if self.from_contract:
+            return ""
         return self.deploy_repo or self.repo
 
     def needs_cabal(self) -> bool:

@@ -56,8 +56,8 @@ def _upgrade(tmp_path, stack, *, gojira=None, kubectl=None, github=None, crane=N
     return inst, inst.upgrade(["kobo"]), lines
 
 
-def test_app_without_deploy_repo_is_skipped(tmp_path):
-    stack = _stack(tmp_path, [{"name": "kobo", "repo": "up/kobo", "image": "reg.example/apps/kobo:v2"}])
+def test_an_app_built_from_source_is_skipped(tmp_path):
+    stack = _stack(tmp_path, [{"name": "kobo", "repo": "up/kobo"}])
     gojira = FakeGojira(apps=[AppRow(id=1, name="kobo", status="active")])
     github = FakeGitHub()
     inst, report, lines = _upgrade(tmp_path, stack, gojira=gojira, github=github, crane=FakeCrane())

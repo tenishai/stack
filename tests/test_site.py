@@ -42,8 +42,8 @@ def test_the_stranger_file_loads_only_with_the_four_and_then_holds_no_token():
     s = Stack.load(path, FOUR)
     assert s.gojira.kube_context == "gke_my-proj_us-central1_gojira-sandbox"
     assert (s.cluster.gcp_project, s.cluster.location, s.cluster.name) == ("my-proj", "us-central1", "gojira-sandbox")
-    for app in s.apps:
-        assert app.deploy_repo == f"myorg/infra-{app.name}-deploy"
+    for app in s.apps:   # no deploy repos: Gojira deploys each from its contract (gojira#198)
+        assert app.from_contract and app.deploy_repo == ""
     assert s.apps[0].contract["env"]["VERTEX_PROJECT"] == "my-proj"
     assert "acme" not in path.read_text(), "the example carries tokens, not a sample org to edit"
     assert "file:{app_pem}" in path.read_text(), "the App's key is wherever the App card stored it"

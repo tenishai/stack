@@ -8,6 +8,18 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **Image apps need no deploy repo** (tenishai/gojira#198; Gojira v1.8.1 and
+  later). An app with `image:` and no `deploy_repo:` is sent to Gojira as a
+  contract with the upstream's own `k8s/base` files beside it: no repository is
+  created, no setup PR merged, no Actions run watched. The namespace, configmaps
+  and Secrets are made first, since Gojira's deploy waits for the pods. A rerun
+  sends nothing unless the contract or a file changed, and keeps a pin a press
+  on Gojira's page moved. `stack upgrade` moves the pin in Gojira's contract.
+  `examples/stack.yaml` drops its four deploy repos. An app with `deploy_repo:`
+  works as before.
+
+### Changed
+
 - **No `gojira.version` means the newest release.** A stack file that names no
   Gojira release gets the newest tag of tenishai/gojira (read from the
   repository's tags when the profile is added or Install Gojira is pressed; a

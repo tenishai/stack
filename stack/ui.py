@@ -837,7 +837,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
         def work(run: _runs.Run):
             run.add("info", f"{app_name}: asking Gojira for {tag} (the stack file carries no version; "
-                            f"the pin lands in {app_.deploy_repo})")
+                            + (f"the pin lands in {app_.deploy_repo})" if app_.deploy_repo
+                               else "the pin lands in the contract Gojira holds)"))
             report = perform(target, "upgrade", [app_name], merge_setup_prs=True, merge_pins=True, yes=yes,
                              to=tag, say=run.say, now=run.set_now)
             run.add("ok", f"done: {len(report.done)} steps")
