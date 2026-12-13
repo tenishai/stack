@@ -550,7 +550,12 @@ class GhCLI:
                               env=self._env).returncode == 0
 
     def repo_resolves(self, repo) -> str:
-        return self._gh("api", f"repos/{repo}", "--jq", ".full_name", check=False).strip()
+        """The name `repo` answers as ("" when there is no such repo). gh api
+        prints GitHub's error body on stdout when the call fails (a 404 is
+        `{"message":"Not Found",…}`) and --jq does not run on it, so only an
+        owner/name counts as an answer: anything else was not one."""
+        out = self._gh("api", f"repos/{repo}", "--jq", ".full_name", check=False).strip()
+        return out if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", out) else ""
 
     def create_repo(self, repo) -> None:
         self._gh("repo", "create", repo, "--private",
