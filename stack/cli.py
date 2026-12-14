@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
 def _write_env(stack, values: dict[str, str], env_file: Path, gojira_repo: str) -> int:
     """`stack env`: Gojira's values file from the four and the stack file (stack.site).
     Prints the knobs it wrote; none of them is secret."""
-    from stack.clients import GhCLI, ToolError
+    from stack.clients import ToolError, github_for
     from stack.site import TOKENS, env_values, write_env
 
     missing = [t for t in TOKENS if not values.get(t)]
@@ -139,7 +139,7 @@ def _write_env(stack, values: dict[str, str], env_file: Path, gojira_repo: str) 
               "(its gojira.env.example keeps a doc above every knob)", file=sys.stderr)
         return 2
     try:
-        derived = env_values(stack, values, GhCLI())
+        derived = env_values(stack, values, github_for(stack))
         write_env(env_file, derived, example_text)
     except ToolError as exc:
         print(f"\nstopped: {exc}", file=sys.stderr)

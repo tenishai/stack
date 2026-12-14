@@ -1,0 +1,54 @@
+# kobo's config for the trial (namespace kobo; examples/stack-trial.yaml), mounted
+# from the Secret kobo-config at /config/config.yaml. No GitHub: no organization,
+# no config repo (the room runs on this file alone), no GitHub App. Nothing here
+# is edited: the tokens are filled when the Secret is written — {project},
+# {region} and {cluster} from the profile, {gojira_token} from Gojira's own API
+# token. Every key is described in kobo's api/config.example.yaml.
+# The runtime every agent runs on. Every tenishai/daedalus release from v0.10.0 publishes
+# ghcr.io/tenishai/daedalus-runtime:vX.Y.Z (github.com/tenishai/daedalus/releases); pin the
+# digest from the release page.
+runtime_image: ghcr.io/tenishai/daedalus-runtime:v0.10.0@sha256:34e061ee103f3e59a804a163a950403423c8a2c4591b306775e71900c06ac082
+gojira_url: http://gojira.gojira.svc.cluster.local
+gojira_token: "{gojira_token}"
+gojira_cluster: "{cluster}"          # the cluster name in stack.yaml
+gcp_project: "{project}"
+vertex_project: "{project}"
+vertex_location: "{region}"
+model_group: ""                      # empty: the room grants roles/aiplatform.user to each agent directly
+models:
+  - id: vertex_ai/gemini-2.5-flash
+    label: Gemini 2.5 Flash
+  - id: vertex_ai/gemini-2.5-pro
+    label: Gemini 2.5 Pro
+# No skills repo: skills reach the room through its bucket alone. "external" tells
+# kobo's bootstrap that nothing of its own publishes there.
+skills_publish_external: true
+skills_bucket: "{project}-kobo-skills"        # bucket names are global: yours must be unused
+personas_bucket: "{project}-kobo-personas"
+api_base_url: http://kobo.kobo.svc.cluster.local
+# The tool gateway (liminal in stack.yaml). Agents the room makes are wired to it;
+# an agent with no grant on the gateway sees zero tools, so this is safe to set.
+# liminal_admin_url and gateway_config_repo stay empty here: grants are then yours
+# to write on the gateway (kobo's docs/adding-a-vendor.md).
+liminal_url: http://liminal.liminal.svc.cluster.local
+# The switchboard (cabal in stack.yaml): shared threads between agents go through it.
+# {name} is each agent's own name, filled by kobo, not by the install.
+cabal_url: http://cabal.cabal.svc.cluster.local
+agent_endpoint_template: "http://{name}.{name}.svc.cluster.local"
+workdir: /data/work
+db_url: sqlite:////data/kobo.db
+ui_dist: /srv/ui
+# Sign-in. This shape has none: the room is a ClusterIP Service with no hostname,
+# reached only through your own port-forward, and the kubectl credential that
+# opens the forward is the lock. kobo refuses to boot a room with no sign-in
+# unless the line below says the open room is on purpose. The Check page says
+# the same in words. Before you give the room a hostname of its own, give it a
+# sign-in first: a `sign_in:` block (an OpenID provider; kobo's docs/operating.md)
+# or `iap_audience` behind an identity proxy, and drop allow_unauthenticated.
+iap_audience: ""
+allow_unauthenticated: true
+# Who may administer the room once it signs people in: the Google account the
+# install ran as, filled from the profile. Dormant while the room is open (every
+# caller is an operator then); kobo logs an ERROR at boot for a signed-in room
+# with no operator, so the first one is seeded now. Add people here.
+operators: ["{operator}"]

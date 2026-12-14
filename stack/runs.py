@@ -23,7 +23,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from stack.clients import CraneCLI, CraneClient, GhCLI, HttpCabal, HttpGojira, KubectlCLI, ToolError
+from stack.clients import (
+    CraneCLI,
+    CraneClient,
+    HttpCabal,
+    HttpGojira,
+    KubectlCLI,
+    ToolError,
+    github_for,
+)
 from stack.model import App, Stack, reason
 from stack.steps import (
     DIGEST,
@@ -93,7 +101,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
     cabal = None
     try:
         if action == "upgrade":
-            clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), crane=CraneCLI(env))
+            clients = Clients(gojira=gojira, kubectl=kubectl, github=github_for(stack, env), crane=CraneCLI(env))
             opts = Options(stack_dir=target.stack_file.parent, repo_root=target.stack_file.parent,
                            merge_setup_prs=merge_setup_prs, yes=yes, merge_pins=merge_pins, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                            values=target.values, env_file=target.env_file)
@@ -107,7 +115,7 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
         if cabal_app is not None:
             ns, svc, port = cabal_app.namespace, f"svc/{cabal_app.name}", target.cabal_port
             cabal = HttpCabal(f"http://127.0.0.1:{port}", forward=lambda: kubectl.port_forward(ns, svc, port, 80))
-        clients = Clients(gojira=gojira, kubectl=kubectl, github=GhCLI(env), cabal=cabal, crane=CraneCLI(env))
+        clients = Clients(gojira=gojira, kubectl=kubectl, github=github_for(stack, env), cabal=cabal, crane=CraneCLI(env))
         opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root,
                        merge_setup_prs=merge_setup_prs, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                        values=target.values, env_file=target.env_file)

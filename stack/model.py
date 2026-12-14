@@ -326,12 +326,28 @@ class Stack(BaseModel):
     # How `stack upgrade` lands a pin on a deploy repo: a PR someone merges
     # (the review), or a direct push gated by the operator's own confirm.
     upgrade_gate: Literal["pr", "push"] = "pr"
+    # `github: false`: an install with no GitHub of its own — no organization,
+    # no App, no repository made. Every app is deployed from its contract
+    # (image:, no deploy_repo:), the upstreams' own files are read anonymously
+    # from their public repos, and Gojira is installed without a GitHub App
+    # (Gojira v1.9.0 and later). The trial recipe, examples/stack-trial.yaml.
+    github: bool = True
 
     @model_validator(mode="after")
     def _order(self):
         names = [a.name for a in self.apps]
         if len(names) != len(set(names)):
             raise ValueError(f"duplicate app names: {names}")
+        if not self.github:
+            for a in self.apps:
+                if not a.from_contract:
+                    raise ValueError(f"{a.name}: github: false installs every app from its contract, and this one "
+                                     + ("names a deploy_repo:" if a.deploy_repo else "has no image:")
+                                     + "; drop github: false, or give it image: and no deploy_repo:")
+                if any("{app_pem}" in s.arg for keys in (*a.secrets.values(), *a.configmaps.values())
+                       for s in keys.values()):
+                    raise ValueError(f"{a.name}: names the GitHub App's key ({{app_pem}}), and github: false "
+                                     "installs no App")
         cabal_at = next((i for i, a in enumerate(self.apps) if a.bootstrap == "cabal"), None)
         for i, a in enumerate(self.apps):
             if a.needs_cabal() and (cabal_at is None or cabal_at > i):

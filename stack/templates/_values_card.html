@@ -1,12 +1,19 @@
-{# The four things (stack.site): one card, shown until Gojira is installed, on both sides of the
+{# The four things (stack.site), three on the trial (no GitHub, so no org): one card, shown until Gojira is installed, on both sides of the
    stack-file parse guard — a stranger's file does not read until the four are given. The org and
    the project are picks (gh's orgs, gcloud's projects) with a box to type into when the tool has
    nothing to offer; a saved value gh or gcloud no longer lists is still offered. The env file is
    written on Save and shown folded, as a receipt, only once something is in it. #}
     <div class="card values-card">
+      {% if trial %}
+      <p style="margin:0 0 8px"><strong>Three things</strong> this install needs to know: where it lives in Google Cloud.
+        This is the trial, without GitHub: no organization, no GitHub App, no repository made. Nothing here is secret,
+        and nothing touches a cluster until you press Install.</p>
+      {% else %}
       <p style="margin:0 0 8px"><strong>Four things</strong> this install needs to know: where it lives on GitHub and in
         Google Cloud. Nothing here is secret, and nothing touches a cluster until you press Install.</p>
+      {% endif %}
       <form method="post" action="/p/{{ profile.name }}/values" class="app-fields" autocomplete="off">
+        {% if not trial %}
         {% set org_offered = orgs + ([values.org] if values.org and values.org not in orgs else []) %}
         <div class="knob"><label>GitHub organization</label>
           {% if org_offered %}
@@ -16,6 +23,7 @@
           </select>
           {% else %}<input type="text" name="org" value="{{ values.org or '' }}" placeholder="acme">{% endif %}
           <p class="doc">The organizations gh on this machine belongs to. kobo makes its repos there: its config repo, its skills repo, and one repo per agent the room creates. The apps themselves need none (Gojira deploys each from its contract, unless the stack file gives it a deploy_repo:). A personal account is the same shape but has not been tried.</p></div>
+        {% endif %}
         {% set project_ids = projects | map(attribute='projectId') | list %}
         {% set project_offered = projects + ([{'projectId': values.project, 'name': ''}] if values.project and values.project not in project_ids else []) %}
         <div class="knob"><label>GCP project</label>

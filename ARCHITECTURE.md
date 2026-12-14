@@ -22,7 +22,9 @@ file says otherwise.
   `upgrade` mirrors an image (crane), lands the pin (PR or push per
   `upgrade_gate`), waits for the roll.
 - `stack/clients.py` — the four hands behind interfaces: `GojiraAPI`, `Kubectl`,
-  `GhCLI`, `CblCLI` (opens its own port-forward on demand), plus `CraneCLI`.
+  `GhCLI`, `CblCLI` (opens its own port-forward on demand), plus `CraneCLI`;
+  `PublicGitHub` reads public upstream files anonymously for a stack file that
+  says `github: false` (the trial recipe), and refuses every write.
   `tests/fakes.py` stands in for all of them.
 - `stack/preflight.py` — tools present, files present, `gh` login and SSO per
   org, kube context reaches a Gojira, per-app Gojira row / pods / digest vs pin.

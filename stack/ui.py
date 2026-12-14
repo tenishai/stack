@@ -30,7 +30,7 @@ from stack import envfile as _envfile
 from stack import preflight as _preflight
 from stack import runs as _runs
 from stack import site as _site
-from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, ToolError, tool_env
+from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, PublicGitHub, ToolError, tool_env
 from stack.model import Stack, reason
 from stack.profiles import Profile, Profiles
 from stack.steps import Door, newest_first, ref_parts
@@ -58,10 +58,13 @@ TEMPLATES.env.filters["image_parts"] = image_parts
 GOJIRA_REPO = "https://github.com/tenishai/gojira"
 
 
-def shipped_stack_file() -> str:
+def shipped_stack_file(trial: bool = False) -> str:
     """The stack file that ships with the installer: what a profile reads unless
-    its settings name another. Empty when the checkout has none."""
-    shipped = Path(__file__).resolve().parent.parent / "examples" / "stack.yaml"
+    its settings name another. Two recipes, picked by the add form's one
+    question: examples/stack.yaml (your GitHub organization and a GitHub App)
+    or examples/stack-trial.yaml (no GitHub at all). Empty when the checkout
+    has none."""
+    shipped = Path(__file__).resolve().parent.parent / "examples" / ("stack-trial.yaml" if trial else "stack.yaml")
     return str(shipped) if shipped.exists() else ""
 
 
@@ -302,7 +305,7 @@ def _app_setup_doc(profile: Profile, checkout: Path | None = None) -> dict:
 
 def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
              perform: Callable = _runs.perform, preflight: Callable = _preflight.preflight,
-             crane: Callable = CraneCLI, github: Callable = GhCLI,
+             crane: Callable = CraneCLI, github: Callable = GhCLI, public: Callable = PublicGitHub,
              kubectl: Callable = KubectlCLI, gcloud: Callable = GcloudCLI,
              fetch: Callable[[str, Path], None] = fetch_gojira,
              latest: Callable[[], str] | None = None) -> FastAPI:
@@ -317,6 +320,11 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     def load_profile(name: str) -> Profile | None:
         return Profiles.load(profiles_path).get(name)
+
+    def gh_of(stack: Stack | None, env: dict[str, str]):
+        """gh as the operator, or the anonymous public reader for a stack file
+        that says `github: false` (clients.github_for, with the fakes a test gives)."""
+        return public(env=env) if stack is not None and not stack.github else github(env=env)
 
     def gojira_release(profile: Profile, fetching: bool = True) -> tuple[str, str]:
         """The Gojira release the page installs and why: the tag the stack file
@@ -403,7 +411,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                      kubeconfig: str = Form(""), cloud_account: str = Form(""), repos: str = Form(""),
                      env_file: str = Form(""), gojira_repo: str = Form(""),
                      org: str = Form(""), gcp_project: str = Form(""), region: str = Form(""), cluster: str = Form(""),
-                     context: str = Form("")):
+                     context: str = Form(""), github: str = Form("")):
         # A GKE context picked on the add form names three of the four things
         # (gke_<project>_<region>_<cluster>); a typed value wins over it.
         m = re.fullmatch(r"gke_([^_]+)_([^_]+)_(.+)", context.strip())
@@ -415,7 +423,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # a file of the install's own for a cluster it makes. Profile settings
         # may name others; a typed value wins.
         name = name.strip()
-        stack_file = stack_file.strip() or shipped_stack_file()
+        # The add form's one question picks the recipe: "no" = try it without GitHub
+        stack_file = stack_file.strip() or shipped_stack_file(trial=github == "no")
         env_file = env_file.strip() or default_env_file(name)
         kubeconfig = kubeconfig.strip() or (default_kubeconfig() if context.strip() else new_cluster_kubeconfig(name))
         try:
@@ -520,7 +529,10 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # installed state, no card). A cluster Gojira is not on yet shows the card
         # whenever the App is not usable; an unreadable cluster (unknown) offers
         # nothing, card or button.
-        show_card = gojira_state != "installed" and gojira_state != "unknown" and not _app_usable(app_id, app_pem)
+        # A stack file that says `github: false` (the trial) installs no App: no card.
+        trial = _site.no_github(profile.target().stack_file)
+        show_card = (not trial and gojira_state != "installed" and gojira_state != "unknown"
+                     and not _app_usable(app_id, app_pem))
         # the org the card links to: the one the four things named (the App is
         # made there, where the install makes its repos); before that, the org
         # every app's repo lives in (the part before the first /) when they agree
@@ -549,7 +561,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         projects: list[dict[str, str]] = []
         if show_values:
             try:
-                gh_orgs = github(env=profile.target().env).orgs()
+                gh_orgs = [] if trial else github(env=profile.target().env).orgs()
             except Exception:
                 gh_orgs = []
             try:
@@ -579,7 +591,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     install_version=install_version, install_how=install_how, newer_release=newer_release,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
                     stack_org=stack_org, app_setup=app_setup, show_values=show_values,
-                    values=profile.values(), values_complete=profile.values_complete(), env_has=env_has,
+                    values=profile.values(), values_complete=profile.values_complete(not trial), env_has=env_has,
+                    trial=trial,
                     orgs=gh_orgs, projects=projects, needs_four=needs_four, app_doc_url=app_doc_url,
                     tokens=_site.TOKENS, defaults=form_defaults())
 
@@ -596,7 +609,13 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             return notice(request, 404, f"no profile {name!r}", title="No such profile", link="/", link_text="Profiles")
         form = await request.form()
         fields = {k: str(form.get(k) or "").strip() for k in ("org", "gcp_project", "region", "cluster")}
-        if not all(fields.values()):
+        if _site.no_github(profile.target().stack_file):
+            # the trial: no GitHub, so no organization to ask for
+            fields.pop("org")
+            if not all(fields.values()):
+                return notice(request, 422, "all three are needed: the GCP project, the region and the cluster name",
+                              level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        elif not all(fields.values()):
             return notice(request, 422, "all four are needed: the GitHub organization, the GCP project, the region "
                                         "and the cluster name", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         profile = profile.model_copy(update=fields)
@@ -617,7 +636,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                                         "it from: set the profile's Gojira checkout (Profile settings)",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         try:
-            derived = _site.env_values(stack, profile.values(), github(env=profile.target().env),
+            derived = _site.env_values(stack, profile.values(), gh_of(stack, profile.target().env),
                                        repo_root=profile.target().repo_root)
             _site.write_env(env_path, derived, example.read_text() if example is not None else "")
         except ToolError as exc:
@@ -805,9 +824,9 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             tags = _runs.available_tags(app_, crane(env))
         except ToolError as exc:
             return page("_tags.html", request, profile=profile, app=app_, tags=[], current="", pvc="", error=str(exc))
-        current = _runs.current_release(app_, github(env), crane(env), tags)
+        current = _runs.current_release(app_, gh_of(stack, env), crane(env), tags)
         return page("_tags.html", request, profile=profile, app=app_, tags=tags, current=current,
-                    pvc=_runs.data_pvc(app_, github(env)), busy=runner.active(), error="")
+                    pvc=_runs.data_pvc(app_, gh_of(stack, env)), busy=runner.active(), error="")
 
     @app.post("/p/{name}/upgrade-to")
     def upgrade_to(name: str, request: Request, app_name: str = Form(alias="app"), tag: str = Form(""),
@@ -830,7 +849,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # runs is the run's own "already at …, nothing to do".
         if not tag:
             return notice(request, 422, f"{app_name}: pick a release first", level="warn", **back)
-        pvc = _runs.data_pvc(app_, github(target.env))
+        pvc = _runs.data_pvc(app_, gh_of(stack, target.env))
         if pvc and not yes:
             return notice(request, 422, f"{app_name}: {pvc} holds its data; tick the backup box first",
                           level="warn", **back)

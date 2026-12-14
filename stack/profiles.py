@@ -65,8 +65,11 @@ class Profile(BaseModel):
                  ("cluster", self.cluster), ("operator", self.cloud_account))
         return {k: v.strip() for k, v in pairs if v.strip()}
 
-    def values_complete(self) -> bool:
-        return all(k in self.values() for k in ("org", "project", "region", "cluster"))
+    def values_complete(self, github: bool = True) -> bool:
+        """Every token the install is asked for is set: the four, or three when
+        the stack file says `github: false` (no organization to name)."""
+        from stack.site import needed
+        return all(k in self.values() for k in needed(github))
 
     def target(self) -> Target:
         return Target(
