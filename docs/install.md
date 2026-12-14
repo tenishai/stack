@@ -13,7 +13,9 @@ use your GitHub organization. Without GitHub, the profile reads
 GitHub App, no repository made, and the page asks three things instead of four
 and skips step 3. You get the room, its catalog and its personas; agents the
 room makes still need GitHub (see [Without GitHub](#without-github-the-trial)).
-With your organization, every step below applies.
+With your organization, every step below applies. Until the trial's Gojira and
+kobo releases are out, the form picks your organization and says the trial is
+not ready yet.
 
 ## What you end up with
 
