@@ -6,6 +6,13 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **GitHub is the add form's default until the trial is ready.** The trial
+  needs a Gojira release that installs without an App and a kobo release whose
+  bootstrap runs without an organization (kobo#656); neither is out, so the
+  form picks "Use my GitHub organization" and says the trial is not ready yet.
+
 ### Added
 
 - **Try it without GitHub.** Adding a profile asks one question, with or

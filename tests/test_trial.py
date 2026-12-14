@@ -176,7 +176,8 @@ def _page(tmp_path, stack_file: Path, **values):
 def test_the_add_form_asks_the_one_question_and_picks_the_recipe(tmp_path):
     client, profiles, *_ = _page(tmp_path, FULL)
     form = client.get("/").text
-    assert 'name="github" value="no" checked' in form and 'name="github" value="yes"' in form
+    # GitHub is the default until the trial's Gojira and kobo releases are out
+    assert 'name="github" value="yes" checked' in form and 'name="github" value="no">' in form
     client.post("/profiles", data={"name": "quick", "github": "no"}, follow_redirects=False)
     client.post("/profiles", data={"name": "full", "github": "yes"}, follow_redirects=False)
     book = Profiles.load(profiles)

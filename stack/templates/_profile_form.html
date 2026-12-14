@@ -33,11 +33,15 @@
      any other stack file later. #}
   <div class="row">
     <div><label>GitHub</label>
-      <label class="choice"><input type="radio" name="github" value="no" checked> Try it without GitHub</label>
-      <label class="choice"><input type="radio" name="github" value="yes"> Use my GitHub organization</label>
-      <p class="doc">Without GitHub is the quickest way in: nothing to make on GitHub first, and the room, its catalog and
-        its personas come up. Agents the room makes need GitHub until kobo can hand them to Gojira directly. With your
-        organization, you make a GitHub App once and the room keeps its config, skills and agents there.</p></div>
+      {# GitHub is the default until the trial's two releases are out: Gojira's
+         install without an App (gojira#208) and kobo's bootstrap without an
+         organization (kobo#656). Flip it back to the trial then. #}
+      <label class="choice"><input type="radio" name="github" value="yes" checked> Use my GitHub organization</label>
+      <label class="choice"><input type="radio" name="github" value="no"> Try it without GitHub (not ready yet)</label>
+      <p class="doc">With your organization, you make a GitHub App once and the room keeps its config, skills and agents
+        there. Without GitHub will be the quickest way in: nothing to make on GitHub first, and the room, its catalog and
+        its personas come up. It needs a Gojira release and a kobo release that are not out yet; until then it stops at
+        Install Gojira.</p></div>
   </div>
   {% endif %}
   <div class="row">
