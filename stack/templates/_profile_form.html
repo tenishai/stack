@@ -35,13 +35,14 @@
     <div><label>GitHub</label>
       {# GitHub is the default until the trial's two releases are out: Gojira's
          install without an App (gojira#208) and kobo's bootstrap without an
-         organization (kobo#656). Flip it back to the trial then. #}
+         organization (kobo#656). Until then the trial choice is greyed out;
+         enable it and flip the default back to the trial then. #}
       <label class="choice"><input type="radio" name="github" value="yes" checked> Use my GitHub organization</label>
-      <label class="choice"><input type="radio" name="github" value="no"> Try it without GitHub (coming soon)</label>
+      <label class="choice off"><input type="radio" name="github" value="no" disabled> Try it without GitHub (coming soon)</label>
       <p class="doc"><strong>With GitHub:</strong> your team's agents and their settings live in your GitHub
         organization. You'll create a GitHub App once, during setup.<br>
-        <strong>Without GitHub:</strong> the quickest way to try it, with nothing to set up on GitHub. Coming soon:
-        until the updates it needs are released, an install without GitHub stops partway.</p></div>
+        <strong>Without GitHub:</strong> the quickest way to try it, with nothing to set up on GitHub. It isn't ready yet,
+        so you can't choose it until the updates it needs are released.</p></div>
   </div>
   {% endif %}
   <div class="row">
