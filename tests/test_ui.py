@@ -59,7 +59,8 @@ def _add(site, **fields):
 
 
 def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
-    assert "none yet" in site.get("/").text
+    first = site.get("/").text
+    assert "Start an install" in first and "<th>Name</th>" not in first   # no empty list of installs
     r = _add(site)
     assert r.status_code == 303 and r.headers["location"] == "/p/dogfood"
     page = site.get("/p/dogfood").text

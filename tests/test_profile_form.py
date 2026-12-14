@@ -33,7 +33,7 @@ def _site(tmp_path, contexts=(GKE, "kind-kind"), accounts=("me@example.com",), a
 
 def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tmp_path):
     page = _site(tmp_path).get("/").text
-    assert "a new cluster: this install makes it" in page
+    assert "A new cluster (the installer creates it)" in page
     assert f'<option value="{GKE}">' in page and '<option value="kind-kind">' in page
     assert 'name="stack_file"' not in page                   # the shipped stack file is read, not shown
     assert 'name="env_file"' not in page                     # the env file lives under the name, unasked
@@ -42,7 +42,7 @@ def test_the_add_form_offers_the_clusters_kubectl_knows_and_prefills_the_rest(tm
     assert '<option value="me@example.com" selected>' in page   # the one account gcloud knows, picked
     assert 'name="repos"' not in page                        # --repos is a developer's, on settings only
     assert 'name="org"' not in page                          # the four are asked on the profile page's card
-    for line in ("A short word for this install", "The accounts gcloud on this machine is logged in as"):
+    for line in ("A short word for this install", "The Google account the installer acts as"):
         assert line in page
     assert 'name="cbl"' not in page                          # cabal is spoken to over HTTP; no binary to name
 
@@ -95,7 +95,7 @@ def test_several_accounts_are_a_pick_with_the_one_gcloud_uses_now_picked(tmp_pat
     page = site.get("/").text
     assert '<select name="cloud_account">' in page
     assert '<option value="me@example.com">me@example.com</option>' in page
-    assert '<option value="work@example.com" selected>work@example.com (gcloud uses it now)</option>' in page
+    assert '<option value="work@example.com" selected>work@example.com (your current gcloud account)</option>' in page
     site.post("/profiles", data={"name": "sandbox", "context": "", "cloud_account": "me@example.com"})
     assert "cloud_account: me@example.com" in site.profiles_path.read_text()
     settings = site.get("/p/sandbox").text                      # the settings pick shows the profile's own
@@ -114,7 +114,7 @@ def test_a_machine_without_kubectl_or_gcloud_still_renders_the_form(tmp_path):
     app = make_app(tmp_path / "p.yaml", Runner(), perform=lambda *a, **kw: None, preflight=lambda s, t: [],
                    kubectl=missing, gcloud=missing, github=lambda **kw: FakeGitHub())
     page = TestClient(app).get("/").text
-    assert "a new cluster: this install makes it" in page
+    assert "A new cluster (the installer creates it)" in page
     assert '<input type="text" name="cloud_account"' in page      # no gcloud: a box to type into, not an empty pick
 
 

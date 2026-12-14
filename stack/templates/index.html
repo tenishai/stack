@@ -1,10 +1,9 @@
 {% extends "base.html" %}
-{% block title %}stack · profiles{% endblock %}
+{% block title %}stack · installs{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Profiles</h1>
-  <p class="muted" style="margin:0">One per install: a name, a cluster (or a new one), and the files on this machine
-  the install reads and writes. Nothing here is secret.</p>
+  <h1>Installs</h1>
+  <p class="muted" style="margin:0">Each install puts the stack on one Kubernetes cluster. Start one below; a name is all you need.</p>
 </div>
 
 {% if rows %}
@@ -12,37 +11,32 @@
   <div class="stage-head">
     <div class="stage-meta">
       <h2 class="stage-title">Installs <span class="badge b-info">{{ rows | length }}</span></h2>
-      <p class="stage-purpose">Open one to check it, upgrade an app or install.</p>
+      <p class="stage-purpose">Open one to see what's running, upgrade an app, or finish installing.</p>
     </div>
   </div>
   <div class="stage-body flush"><div class="table-wrap">
   <table>
-    <thead><tr><th>Profile</th><th>Stack file</th><th>Cluster</th><th>Last run</th></tr></thead>
+    <thead><tr><th>Name</th><th>Stack file</th><th>Cluster</th><th>Last run</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
       <td class="app"><a href="/p/{{ r.profile.name }}">{{ r.profile.name }}</a>{% if r.env %} <span class="env">{{ r.env }}</span>{% endif %}</td>
       <td class="mono">{{ r.profile.stack_file }}{% if r.error %}<span class="src err">{{ r.error }}</span>{% endif %}</td>
       <td>{% if r.stack %}{{ r.stack.cluster.name }} <span class="muted">· {{ r.stack.apps | length }} apps</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{% if r.last %}<a href="/runs/{{ r.last.id }}">#{{ r.last.id }}</a> {{ r.last.kind }} <span class="badge b-{{ r.last.status }}">{{ r.last.status }}</span>{% else %}<span class="muted">none since stack ui started</span>{% endif %}</td>
+      <td>{% if r.last %}<a href="/runs/{{ r.last.id }}">#{{ r.last.id }}</a> {{ r.last.kind }} <span class="badge b-{{ r.last.status }}">{{ r.last.status }}</span>{% else %}<span class="muted">nothing run since this page started</span>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
   </div></div>
 </section>
-{% else %}
-<section class="stage rail-idle">
-  <div class="stage-head"><div class="stage-meta"><h2 class="stage-title">Installs <span class="badge b-idle">none yet</span></h2>
-  <p class="stage-purpose">No profiles yet. Add the first one below: a name is enough for a first install.</p></div></div>
-</section>
 {% endif %}
 
 <section class="stage rail-idle">
   <div class="stage-head">
     <div class="stage-meta">
-      <h2 class="stage-title">Add a profile</h2>
-      <p class="stage-purpose">A name is enough for a first install: the cluster and the Google account are picks. Saved to the profiles file on this machine, paths only.</p>
+      <h2 class="stage-title">Start an install</h2>
+      <p class="stage-purpose">A name is all you need; the other choices are already made for you. Nothing is installed until you say so on the next page.</p>
     </div>
   </div>
   <div class="stage-body">

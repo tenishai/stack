@@ -171,7 +171,7 @@
 <body class="{% if env %}env-{{ env }}{% endif %}">
   <header>
     <a href="/" class="brand">🧱 stack</a>
-    <nav><a href="/">Profiles</a></nav>
+    <nav><a href="/">Installs</a></nav>
     {% if env %}<span class="env">{{ env }}</span>{% endif %}
     <span id="going">{% if runner.active() %}<span class="badge b-running">run #{{ runner.active().id }} going</span>{% endif %}</span>
   </header>
