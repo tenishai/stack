@@ -16,15 +16,15 @@
 <form class="stack" method="post" action="/profiles" id="profile-form" autocomplete="off">
   <div class="row">
     <div><label>Name</label><input type="text" name="name" value="{{ p.name if p else '' }}" {% if p %}readonly{% endif %} placeholder="sandbox" required>
-      <p class="doc">A short word for this install. The files below are named after it.</p></div>
+      <p class="doc">A short word for this install{% if not p %}, like sandbox{% endif %}.</p></div>
     {% if not p %}
     <div><label>Cluster</label>
       <select name="context">
-        <option value="">a new cluster: this install makes it</option>
+        <option value="">A new cluster (the installer creates it)</option>
         {% for c in d.contexts or [] %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
       </select>
-      <p class="doc">The clusters kubectl on this machine already knows, or a new one. Pick a GKE cluster to install
-        onto it (its project, region and name are read from the pick); with a new one, the next page asks where to make it.</p></div>
+      <p class="doc">Install onto a cluster you already use, or let the installer create a new one on Google Cloud.
+        You choose where on the next page.</p></div>
     {% endif %}
   </div>
   {% if not p %}
@@ -35,13 +35,14 @@
     <div><label>GitHub</label>
       {# GitHub is the default until the trial's two releases are out: Gojira's
          install without an App (gojira#208) and kobo's bootstrap without an
-         organization (kobo#656). Flip it back to the trial then. #}
+         organization (kobo#656). Until then the trial choice is greyed out;
+         enable it and flip the default back to the trial then. #}
       <label class="choice"><input type="radio" name="github" value="yes" checked> Use my GitHub organization</label>
-      <label class="choice"><input type="radio" name="github" value="no"> Try it without GitHub (not ready yet)</label>
-      <p class="doc">With your organization, you make a GitHub App once and the room keeps its config, skills and agents
-        there. Without GitHub will be the quickest way in: nothing to make on GitHub first, and the room, its catalog and
-        its personas come up. It needs a Gojira release and a kobo release that are not out yet; until then it stops at
-        Install Gojira.</p></div>
+      <label class="choice off"><input type="radio" name="github" value="no" disabled> Try it without GitHub (coming soon)</label>
+      <p class="doc"><strong>With GitHub:</strong> your team's agents and their settings live in your GitHub
+        organization. You'll create a GitHub App once, during setup.<br>
+        <strong>Without GitHub:</strong> the quickest way to try it, with nothing to set up on GitHub. It isn't ready yet,
+        so you can't choose it until the updates it needs are released.</p></div>
   </div>
   {% endif %}
   <div class="row">
@@ -50,13 +51,13 @@
     <div><label>Google account</label>
       {% if offered %}
       <select name="cloud_account">
-        {% for a in offered %}<option value="{{ a }}"{% if a == picked %} selected{% endif %}>{{ a }}{% if a == d.account %} (gcloud uses it now){% endif %}</option>{% endfor %}
+        {% for a in offered %}<option value="{{ a }}"{% if a == picked %} selected{% endif %}>{{ a }}{% if a == d.account %} (your current gcloud account){% endif %}</option>{% endfor %}
       </select>
       {% else %}
       <input type="text" name="cloud_account" value="{{ picked }}" placeholder="you@example.com">
       {% endif %}
-      <p class="doc">The accounts gcloud on this machine is logged in as (<span class="mono">gcloud auth login</span>).
-        Every call this install makes runs as the pick, whatever gcloud is switched to later.</p></div>
+      <p class="doc">The Google account the installer acts as. It stays the same even if you switch accounts in
+        gcloud later.</p></div>
   </div>
   {% if p %}
   <div class="row">
@@ -96,7 +97,7 @@
         (<span class="mono">--repos</span>). The shipped stack file installs published images and needs none.</p></div>
   </div>
   {% endif %}
-  <button type="submit">{{ 'Save' if p else 'Add' }}</button>
+  <button type="submit">{{ 'Save' if p else 'Continue' }}</button>
 </form>
 {% if not p %}
 <script>window.addEventListener('pageshow', function () { document.getElementById('profile-form').reset(); });</script>

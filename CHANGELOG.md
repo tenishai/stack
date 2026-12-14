@@ -8,10 +8,18 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The first page speaks plainly.** It is called Installs (it said Profiles
+  and Installs for the same thing), says in one line what an install is, and
+  every hint under a box is in everyday words: no "room", "personas", "picks"
+  or "paths only". The button says Continue, because nothing installs until
+  the next page; the without-GitHub choice says "coming soon" and what that
+  means today. An empty list of installs is no longer shown. AGENTS.md gains
+  "Words in the UI".
 - **GitHub is the add form's default until the trial is ready.** The trial
   needs a Gojira release that installs without an App and a kobo release whose
   bootstrap runs without an organization (kobo#656); neither is out, so the
-  form picks "Use my GitHub organization" and says the trial is not ready yet.
+  form picks "Use my GitHub organization" and the trial choice is greyed out,
+  with a line saying it can't be chosen until those releases are out.
 
 ### Added
 

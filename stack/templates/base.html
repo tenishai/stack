@@ -145,6 +145,7 @@
     form.stack label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
     form.stack label.choice { display:flex; align-items:center; gap:8px; color:var(--fg); margin:4px 0; font-size:14px; }
     form.stack label.choice input { width:auto; margin:0; }
+    form.stack label.choice.off { color:var(--muted); cursor:not-allowed; }
     form.stack button { margin-top:16px; }
     form.stack .doc { margin:4px 0 0; font-size:12.5px; color:var(--muted); line-height:1.45; }
     form.stack select { width:100%; }
@@ -171,7 +172,7 @@
 <body class="{% if env %}env-{{ env }}{% endif %}">
   <header>
     <a href="/" class="brand">🧱 stack</a>
-    <nav><a href="/">Profiles</a></nav>
+    <nav><a href="/">Installs</a></nav>
     {% if env %}<span class="env">{{ env }}</span>{% endif %}
     <span id="going">{% if runner.active() %}<span class="badge b-running">run #{{ runner.active().id }} going</span>{% endif %}</span>
   </header>
