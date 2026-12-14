@@ -4,6 +4,7 @@
 # is edited: the tokens are filled when the Secret is written — {project},
 # {region} and {cluster} from the profile, {gojira_token} from Gojira's own API
 # token. Every key is described in kobo's api/config.example.yaml.
+github_org: ""                       # no organization: kobo's bootstrap skips its repository steps (kobo#656)
 # The runtime every agent runs on. Every tenishai/daedalus release from v0.10.0 publishes
 # ghcr.io/tenishai/daedalus-runtime:vX.Y.Z (github.com/tenishai/daedalus/releases); pin the
 # digest from the release page.

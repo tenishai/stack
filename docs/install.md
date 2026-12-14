@@ -180,7 +180,7 @@ Gojira deploys it, and it answers in the room's chat. That is the acceptance.
   (`gojira.yaml`, `k8s/base`) are read anonymously from their public repos.
 - kobo runs on its own config, with no organization, config repo or skills repo.
   Its bootstrap makes the two buckets and seeds the personas, and skips the
-  GitHub steps (kobo 0.3.105 and later).
+  GitHub steps (`github_org: ""`; tenishai/kobo#656, in the kobo release after 0.3.104).
 
 What it does not do yet: make agents. The room delivers an agent through a
 GitHub repository today; handing the agent to Gojira directly is

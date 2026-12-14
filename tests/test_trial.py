@@ -50,9 +50,13 @@ def test_the_trial_room_config_names_no_github():
     text = (TRIAL.parent / src.arg).read_text()
     assert site.tokens_in(text) <= {"project", "region", "cluster", "operator", "gojira_token"}
     doc = yaml.safe_load(site.fill(text, {**THREE, "operator": "me@example.com", "gojira_token": "t"}))
-    for key in ("github_org", "org_repo", "skills_repo", "github_app_id", "github_app_installation_id",
+    # an empty organization, said: kobo's default is "example-org", which its
+    # bootstrap would try to make a config repo in
+    assert doc["github_org"] == ""
+    for key in ("org_repo", "skills_repo", "github_app_id", "github_app_installation_id",
                 "github_app_private_key_path"):
         assert key not in doc, key
+    assert doc["skills_bucket"] and doc["personas_bucket"]   # no org to default them from
     assert doc["skills_publish_external"] is True       # kobo's bootstrap makes no skills repo
     assert doc["allow_unauthenticated"] is True and doc["operators"] == ["me@example.com"]
 

@@ -99,7 +99,7 @@ apps:
         CABAL_OPERATOR_TOKEN: cabal-token:service:kobo:operator
     # Once its pods are ready, inside the pod: the room's bootstrap makes the two
     # buckets and seeds the default personas; with no GitHub it makes no config
-    # or skills repo (kobo 0.3.105 and later). Idempotent; the room restarts after.
+    # or skills repo (tenishai/kobo#656). Idempotent; the room restarts after.
     setup:
       run: python -m kobo_api.bootstrap
       restart: true
