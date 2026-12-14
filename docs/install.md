@@ -7,6 +7,14 @@ command; the pauses are where only you can act (a GitHub App, an approval).
 The file you drive it with is [examples/stack.yaml](../examples/stack.yaml):
 every app from a published image, deployed by Gojira from its contract (no repository of yours).
 
+**Two ways in.** Adding a profile asks one question: try it without GitHub, or
+use your GitHub organization. Without GitHub, the profile reads
+[examples/stack-trial.yaml](../examples/stack-trial.yaml): no organization, no
+GitHub App, no repository made, and the page asks three things instead of four
+and skips step 3. You get the room, its catalog and its personas; agents the
+room makes still need GitHub (see [Without GitHub](#without-github-the-trial)).
+With your organization, every step below applies.
+
 ## What you end up with
 
 | On the cluster | What it is | Where it came from |
@@ -17,19 +25,19 @@ every app from a published image, deployed by Gojira from its contract (no repos
 | liminal | the tool gateway: agents reach vendors (GitHub, Datadog, the web) through it, with credentials cabal holds | `ghcr.io/tenishai/liminal` |
 | kobo | the room: a web UI where people make and talk to agents | `ghcr.io/tenishai/kobo` |
 
-Each app gets a repo of yours, `<org>/infra-<app>-deploy`, holding only a
-`gojira.yaml` and the upstream's `k8s/base`. The installer writes it, Gojira
-connects it, and its CI copies the published image into your project's own
-registry and applies the manifests. Nothing is built.
+No app gets a repository. The installer sends Gojira each app's contract (the
+upstream's `gojira.yaml` with the install's facts over it) and the upstream's own
+`k8s/base` files; Gojira copies the published image into your project's own
+registry and applies them. Nothing is built.
 
 ## Before you start
 
 | You need | Notes |
 |---|---|
 | A GCP project with billing, and Owner on it | A throwaway. Gojira's identity gets broad IAM in it, and so does the room's. Fine for a sandbox and nowhere else. |
-| A GitHub organization you administer | kobo's config repo and every agent repo are created there. The apps themselves need no repository. |
+| A GitHub organization you administer | kobo's config repo and every agent repo are created there. The apps themselves need no repository. Not for the trial. |
 | `git`, `gcloud`, `kubectl`, `gh`, `terraform`, `uv`, `crane` | `gcloud components install gke-gcloud-auth-plugin` too. `crane` copies images (`brew install crane`). No Docker. |
-| `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. |
+| `gcloud` and `gh` logged in | `gcloud auth login` as the project's owner; `gh auth login` as an account that can create repos in the org. The trial needs no `gh`. |
 | About an hour | Gojira's install is sixteen minutes of it; the rest is reading. |
 
 > More than one Google account on this machine? `kubectl` caches its token per
@@ -44,12 +52,13 @@ uv venv .venv && uv sync --locked --extra ui
 .venv/bin/stack ui
 ```
 
-`localhost:8097`. Add a profile: a name, and leave the cluster on "a new
-cluster: this install makes it". The one other box, your Google account, is a
+`localhost:8097`. Add a profile: a name, the one question (without GitHub, or
+with your organization), and leave the cluster on "a new cluster: this install
+makes it". The one other box, your Google account, is a
 pick of the accounts gcloud is logged in as, with the one it uses now picked.
 Nothing else is asked. The profile reads the stack file that ships with the
-installer (`examples/stack.yaml`, the list of apps and their images; nothing in
-it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
+installer (`examples/stack.yaml`, or `examples/stack-trial.yaml` without GitHub:
+the list of apps and their images; nothing in it is edited), writes Gojira's values to `~/.config/stack/<name>/gojira.env`,
 and keeps the new cluster's address in a kubeconfig of its own
 (`~/.kube-<name>/config`, written when the cluster exists) so it stays out of
 your other kubectl work; Profile settings can name other files later. Adding the profile fetches the
@@ -60,7 +69,7 @@ project, region and name on the next page.
 
 ## 2. Four things
 
-The profile page opens on one card: your GitHub organization (a pick of the
+(Three on the trial: no organization.) The profile page opens on one card: your GitHub organization (a pick of the
 ones gh belongs to), your GCP project (a pick of the ones your Google account
 can see), the region and the cluster name. Press **Save**. The page saves them
 on the profile and writes Gojira's values file from them and from the stack
@@ -82,6 +91,7 @@ cluster=…` writes the same file.
 
 ## 3. The GitHub App
 
+(Not on the trial: the page shows no card, and Gojira installs without an App.)
 Gojira acts on your repos as a GitHub App, and so does the room. One App serves
 both. The page shows a card with the link to create it in your organization and
 the exact permissions (read from Gojira's
@@ -157,6 +167,25 @@ nothing). Two pauses are yours:
 
 `http://localhost:8090`. Create an agent: the room writes its repo in your org,
 Gojira deploys it, and it answers in the room's chat. That is the acceptance.
+
+## Without GitHub (the trial)
+
+`examples/stack-trial.yaml` says `github: false`, and everything follows from it:
+
+- The page asks three things (project, region, cluster) and shows no App card.
+  The env file is written with no App, and Gojira installs without one
+  (Gojira v1.9.0 and later; an older release stops at "GOJIRA_GITHUB_APP_ID is
+  required"). Gojira's Connect page then takes contracts only.
+- Check has one GitHub row, "none", and needs no `gh`: the apps' upstream files
+  (`gojira.yaml`, `k8s/base`) are read anonymously from their public repos.
+- kobo runs on its own config, with no organization, config repo or skills repo.
+  Its bootstrap makes the two buckets and seeds the personas, and skips the
+  GitHub steps (`github_org: ""`; tenishai/kobo#656, in the kobo release after 0.3.104).
+
+What it does not do yet: make agents. The room delivers an agent through a
+GitHub repository today; handing the agent to Gojira directly is
+[tenishai/kobo#655](https://github.com/tenishai/kobo/issues/655). To go on to the
+full shape, add a second profile with your organization.
 
 ## Who may reach the room
 

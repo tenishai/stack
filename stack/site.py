@@ -66,6 +66,23 @@ def tokens_in(text: str) -> set[str]:
     return set(_TOKEN.findall(text))
 
 
+def no_github(stack_file: str | Path) -> bool:
+    """The stack file says `github: false` (the trial): read from its text, so the
+    page knows before the four are given and the file parses. An unreadable file
+    is a GitHub one; the parse error is said elsewhere."""
+    try:
+        text = Path(stack_file).expanduser().read_text()
+    except OSError:
+        return False
+    return re.search(r"^github:\s*false\s*(#.*)?$", text, re.M) is not None
+
+
+def needed(github: bool = True) -> tuple[str, ...]:
+    """The tokens an install is asked for: the four, or three without GitHub
+    (the organization is GitHub's)."""
+    return TOKENS if github else tuple(t for t in TOKENS if t != "org")
+
+
 def env_values(stack: Stack, values: dict[str, str], github, repo_root: Path | None = None) -> dict[str, str]:
     """The knobs of gojira.env that follow from the four values and the stack
     file, for an install that makes its own cluster with terraform:
@@ -133,4 +150,5 @@ def write_env(path: str | Path, values: dict[str, str], example_text: str = "") 
     return envfile.save_env_file(p, values)
 
 
-__all__ = ["TOKENS", "LATE_TOKENS", "DERIVED_KEYS", "fill", "tokens_in", "env_values", "write_env"]
+__all__ = ["TOKENS", "LATE_TOKENS", "DERIVED_KEYS", "fill", "tokens_in", "no_github", "needed", "env_values",
+           "write_env"]

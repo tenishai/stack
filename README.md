@@ -13,9 +13,11 @@ uv venv .venv && uv sync --locked --extra ui
 .venv/bin/stack ui          # localhost:8097
 ```
 
-The page asks for a profile (a name, and a cluster to install onto or a new
-one; the rest is prefilled), then four things: your GitHub
-organization, your GCP project, a region, a cluster name. From there it is buttons, in order: the
+The page asks for a profile (a name, with or without GitHub, and a cluster to
+install onto or a new one; the rest is prefilled), then four things: your GitHub
+organization, your GCP project, a region, a cluster name (three without GitHub:
+no organization, no App, no repository; the room comes up, agents need GitHub
+for now). From there it is buttons, in order: the
 GitHub App (the one pause only you can take), **Install Gojira** (terraform makes
 the cluster, about sixteen minutes), **Install** for the apps, **Open** for the
 room. [docs/install.md](docs/install.md) is that path step by step, with what

@@ -544,6 +544,83 @@ class GitHubClient(Protocol):
     def installation_id(self, app_id: str, pem_path: str, org: str) -> str: ...
 
 
+# What an install with no GitHub of its own says when something asks for one.
+NO_GITHUB = ("this install has no GitHub (github: false in the stack file): it makes no repositories, and the "
+             "apps' own files are read from their public repos")
+
+
+class PublicGitHub:
+    """GitHub for an install with none of its own (`github: false`). The apps'
+    upstream repos are public, so their files are read anonymously over HTTPS:
+    no gh, no login, no organization. Anything that would write to GitHub or
+    needs an account is refused with NO_GITHUB. A file is read from
+    raw.githubusercontent.com (not the REST API, whose anonymous limit is 60
+    calls an hour); a directory listing and a repo's name take one API call."""
+
+    RAW = "https://raw.githubusercontent.com"
+    API = "https://api.github.com"
+
+    def __init__(self, env: dict[str, str] | None = None, http: httpx.Client | None = None):
+        self._http = http or httpx.Client(timeout=30, follow_redirects=True,
+                                          headers={"Accept": "application/vnd.github+json"})
+
+    def _get(self, url: str) -> httpx.Response | None:
+        try:
+            r = self._http.get(url)
+        except httpx.HTTPError as exc:
+            raise ToolError(f"could not reach GitHub: {exc}") from None
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise ToolError(f"GitHub answered {r.status_code} for {url}"
+                            + (" (the anonymous limit is 60 API calls an hour; wait, or try again later)"
+                               if r.status_code in (403, 429) else ""))
+        return r
+
+    def read_file(self, repo, path) -> str:
+        r = self._get(f"{self.RAW}/{repo}/HEAD/{path}")
+        if r is None:
+            raise ToolError(f"{repo} has no {path} (or is not a public repository)")
+        return r.text
+
+    def list_dir(self, repo, path) -> list[str]:
+        r = self._get(f"{self.API}/repos/{repo}/contents/{path}")
+        if r is None:
+            raise ToolError(f"{repo} has no {path} (or is not a public repository)")
+        return [e["name"] for e in r.json() if isinstance(e, dict) and e.get("type") == "file"]
+
+    def repo_resolves(self, repo) -> str:
+        r = self._get(f"{self.API}/repos/{repo}")
+        return str(r.json().get("full_name", "")) if r is not None else ""
+
+    def repo_exists(self, repo) -> bool:
+        return bool(self.repo_resolves(repo))
+
+    def orgs(self) -> list[str]:
+        return []
+
+    def login(self) -> str:
+        raise ToolError(NO_GITHUB)
+
+    def org_access(self, org) -> str:
+        return NO_GITHUB
+
+    def _refuse(self, *_a, **_k):
+        raise ToolError(NO_GITHUB)
+
+    create_repo = push_files = open_pr = pr_state = merge_pr = dispatch = last_run = _refuse
+    app_identity = installation_covers = installation_id = _refuse
+
+
+def github_for(stack, env: dict[str, str] | None = None, gh: Callable | None = None) -> GitHubClient:
+    """The GitHub an install speaks to: the anonymous public reader when the
+    stack file says `github: false`, else gh as the operator (`gh`, a factory
+    taking env=, so the UI's fakes stand in)."""
+    if stack is not None and not stack.github:
+        return PublicGitHub(env)
+    return (gh or GhCLI)(env=env)
+
+
 class GhCLI:
     def __init__(self, env: dict[str, str] | None = None):
         self._env = tool_env(env)

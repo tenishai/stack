@@ -6,6 +6,20 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Try it without GitHub.** Adding a profile asks one question, with or
+  without GitHub, and picks one of two recipes: `examples/stack.yaml` (your
+  organization and a GitHub App) or the new `examples/stack-trial.yaml`. The
+  trial says `github: false`: the page asks three things (no organization) and
+  shows no App card, the env file carries no App (Gojira v1.9.0 installs
+  without one), Check has one GitHub row and needs no `gh`, and the apps'
+  upstream files are read anonymously from their public repos
+  (`PublicGitHub`). kobo runs on its own config (no config or skills repo). A
+  stack file with `github: false` refuses an app with a `deploy_repo:` or one
+  that names the App's key. Agents the room makes still need GitHub
+  (tenishai/kobo#655).
+
 ### Changed
 
 - **The page says what an app without a repository is.** The GitHub

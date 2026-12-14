@@ -18,12 +18,12 @@ from pathlib import Path
 from stack import envfile
 from stack.clients import (
     AppRow,
-    GhCLI,
     GitHubClient,
     GojiraClient,
     KubectlCLI,
     KubectlClient,
     ToolError,
+    github_for,
 )
 from stack.model import Stack
 from stack.runs import Target, open_gojira
@@ -80,7 +80,7 @@ def check_files(stack: Stack, target: Target) -> list[Check]:
 
 def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = []
-    needed = ["kubectl", "gh"]
+    needed = ["kubectl", "gh"] if stack.github else ["kubectl"]   # github: false reads public files over HTTPS
     if any(a.image for a in stack.apps):
         needed.append("crane")
     for tool in needed:
@@ -238,6 +238,13 @@ def check_org_repos(stack: Stack, target: Target, github: GitHubClient) -> list[
 
 
 def check_github(stack: Stack, github: GitHubClient) -> list[Check]:
+    if not stack.github:
+        # the trial: nothing on GitHub is made or signed in to, so there is no
+        # login, org or repo to check; each app says where it comes from
+        return [Check("GitHub", "ok", "none: this install makes no repositories and needs no GitHub App; the apps' "
+                                      "own files are read from their public repos")] + [
+            Check(f"{a.name}: no repository", "ok", f"Gojira deploys {a.image} from the contract the installer sends")
+            for a in stack.apps]
     out = []
     try:
         out.append(Check("gh login", "ok", f"logged in as {github.login()}"))
@@ -394,7 +401,7 @@ def _app_pem_in(env_file: Path | None) -> str:
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
     try:
-        gh = GhCLI(target.env)
+        gh = github_for(stack, target.env)
         out += check_github(stack, gh)
         out += check_org_repos(stack, target, gh)
         out += check_skills(stack, target, gh)

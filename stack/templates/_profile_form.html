@@ -27,6 +27,19 @@
         onto it (its project, region and name are read from the pick); with a new one, the next page asks where to make it.</p></div>
     {% endif %}
   </div>
+  {% if not p %}
+  {# The one question that picks the recipe: examples/stack-trial.yaml (no GitHub)
+     or examples/stack.yaml (your organization and a GitHub App). Settings name
+     any other stack file later. #}
+  <div class="row">
+    <div><label>GitHub</label>
+      <label class="choice"><input type="radio" name="github" value="no" checked> Try it without GitHub</label>
+      <label class="choice"><input type="radio" name="github" value="yes"> Use my GitHub organization</label>
+      <p class="doc">Without GitHub is the quickest way in: nothing to make on GitHub first, and the room, its catalog and
+        its personas come up. Agents the room makes need GitHub until kobo can hand them to Gojira directly. With your
+        organization, you make a GitHub App once and the room keeps its config, skills and agents there.</p></div>
+  </div>
+  {% endif %}
   <div class="row">
     {% set picked = p.cloud_account if p else d.account %}
     {% set offered = (d.accounts or []) + ([picked] if picked and picked not in (d.accounts or []) else []) %}
@@ -64,7 +77,7 @@
   {% endif %}
   {% if p %}
   <div class="row">
-    <div><label>GitHub organization ({org})</label><input type="text" name="org" value="{{ p.org }}" placeholder="acme"></div>
+    {% if not (trial is defined and trial) %}<div><label>GitHub organization ({org})</label><input type="text" name="org" value="{{ p.org }}" placeholder="acme"></div>{% endif %}
     <div><label>GCP project ({project})</label><input type="text" name="gcp_project" value="{{ p.gcp_project }}" placeholder="acme-agents"></div>
   </div>
   <div class="row">

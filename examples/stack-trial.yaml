@@ -1,0 +1,109 @@
+# The tenish stack from published images, on a project of yours, WITHOUT GitHub.
+#
+# The trial: no GitHub organization, no GitHub App, no repository made. Every
+# app is a release image on ghcr; the installer sends Gojira its contract and
+# the upstream's own k8s/base files (read anonymously from its public repo),
+# and Gojira copies the image and applies it. Gojira itself is installed
+# without a GitHub App (Gojira v1.9.0 and later).
+#
+# Nothing in this file is edited. It carries three tokens — {project} (your GCP
+# project), {region} and {cluster} — and the profile in `stack ui` fills them.
+# This file carries no versions: Install deploys the newest release of each app,
+# and upgrades are a press on Gojira's app page from then on. Nothing secret is
+# in this file: the keys are generated into .generated/ (mode 600, gitignored).
+#
+# What the trial gives you: the room (kobo), its catalog and its personas, the
+# switchboard (cabal), the tool gateway (liminal) and the model proxy (litellm).
+# What it does not, yet: agents the room makes. kobo delivers an agent through
+# a GitHub repository today; handing it to Gojira directly is tenishai/kobo#655.
+# For the full shape, with your organization: examples/stack.yaml.
+#
+# Order is the dependency order: litellm (the model proxy), cabal (the switchboard,
+# needs litellm's key), liminal (the tool gateway, holds a token minted on that
+# cabal), then kobo (the room, another token on that cabal).
+
+github: false
+
+gojira:
+  namespace: gojira
+  # No version here: Install Gojira installs the newest release of tenishai/gojira,
+  # fetched once into ~/.cache/stack/gojira/<version>; nothing to clone by hand.
+  # `version: v1.6.1` pins one on purpose.
+  # Pin the context: your current kubectl context can be any cluster. This is the
+  # name `gcloud container clusters get-credentials` writes for the cluster below.
+  kube_context: gke_{project}_{region}_{cluster}
+
+cluster:
+  name: "{cluster}"            # also the name the cluster is registered under in Gojira (install.md step 1)
+  gcp_project: "{project}"
+  location: "{region}"
+
+apps:
+  - name: litellm
+    repo: tenishai/litellm-deploy                 # the upstream: its gojira.yaml and own k8s/base files travel to Gojira
+    # image: is where the install deploys from (here the release registry itself);
+    # releases: is where new versions are published. No tag: the newest release.
+    image: ghcr.io/tenishai/litellm-deploy
+    releases: ghcr.io/tenishai/litellm-deploy
+    workload_class: web
+    contract:
+      identity: { gcp_roles: [roles/aiplatform.user] }   # the proxy calls Vertex as its own account
+      env: { VERTEX_PROJECT: "{project}", VERTEX_LOCATION: "{region}" }
+    secrets:
+      litellm-secrets:
+        LITELLM_MASTER_KEY: generate:32:litellm-master-key   # one value, shared with cabal below
+
+  - name: cabal
+    repo: tenishai/cabal
+    image: ghcr.io/tenishai/cabal          # 0.5.2 and later carry liminal's client, which the [liminal] block in cabal-identity.toml needs
+    releases: ghcr.io/tenishai/cabal
+    bootstrap: cabal           # catch the bootstrap code from its log, log in, mint the tokens below
+    configmaps:
+      cabal-config:
+        identity.toml: file:stack/cabal-identity.toml
+    secrets:
+      cabal-secrets:
+        CABAL_MASTER_KEY: generate:32
+        LITELLM_MASTER_KEY: generate:32:litellm-master-key
+
+  - name: liminal
+    repo: tenishai/liminal
+    image: ghcr.io/tenishai/liminal
+    releases: ghcr.io/tenishai/liminal
+    secrets:
+      liminal-secrets:
+        LIMINAL_CABAL_TOKEN: cabal-token:service:liminal:secrets-fetch   # the gateway fetches vendor credentials from cabal with it
+
+  - name: kobo
+    repo: tenishai/kobo
+    image: ghcr.io/tenishai/kobo
+    releases: ghcr.io/tenishai/kobo
+    cluster_objects: [k8s/cluster/rbac.yaml]     # the ClusterRole kobo-room, which Gojira binds via cluster_roles
+    contract:
+      # The room makes agents: it creates their service accounts and grants them
+      # roles, pushes their images, deploys through Gojira and keeps catalogs in
+      # buckets. Each role must be on the install's GOJIRA_GRANTABLE_ROLES
+      # (install.md step 1); Gojira creates the account kobo@{project} with them.
+      identity:
+        gcp_roles:
+          - roles/aiplatform.user
+          - roles/artifactregistry.reader
+          - roles/container.developer
+          - roles/iam.serviceAccountAdmin
+          - roles/resourcemanager.projectIamAdmin
+          - roles/storage.admin
+    secrets:
+      kobo-config:
+        config.yaml: template:stack/kobo-config.trial.template.yaml
+      kobo-cabal:
+        CABAL_OPERATOR_TOKEN: cabal-token:service:kobo:operator
+    # Once its pods are ready, inside the pod: the room's bootstrap makes the two
+    # buckets and seeds the default personas; with no GitHub it makes no config
+    # or skills repo (tenishai/kobo#656). Idempotent; the room restarts after.
+    setup:
+      run: python -m kobo_api.bootstrap
+      restart: true
+    # What you open when the install is done: the room, through a port-forward on
+    # your machine (the page's Open button, or the printed command). No sign-in
+    # proxy in this shape; see Gojira's install guide for a front door with IAP.
+    door: 8090:80
