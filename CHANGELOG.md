@@ -8,6 +8,8 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The first page says what the stack is**: "The stack lets you spin up AI
+  agents and coordinate them." (Shaz's words), above what an install is.
 - **The first page speaks plainly.** It is called Installs (it said Profiles
   and Installs for the same thing), says in one line what an install is, and
   every hint under a box is in everyday words: no "room", "personas", "picks"
