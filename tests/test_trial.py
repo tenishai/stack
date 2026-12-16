@@ -176,6 +176,7 @@ def _page(tmp_path, stack_file: Path, **values):
 def test_the_add_form_asks_the_one_question_and_picks_the_recipe(tmp_path):
     client, profiles, *_ = _page(tmp_path, FULL)
     form = client.get("/").text
+    assert "The stack lets you spin up AI agents and coordinate them." in form  # what the stack is, first
     # GitHub is the default, and the trial cannot be chosen, until the trial's
     # Gojira and kobo releases are out; the server still takes github=no
     assert 'name="github" value="yes" checked' in form
