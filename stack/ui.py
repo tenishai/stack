@@ -225,6 +225,18 @@ def check_verdict(checks: list[_preflight.Check], profile: str) -> tuple[str, st
     return "ok", "Everything is in place. Nothing to do."
 
 
+def said(run) -> str:
+    """A run's status badge: what a finished check found ("nothing missing",
+    "things to look at", "things missing"), else the status word."""
+    if run.kind == "check" and run.finished is not None and run.lines:
+        return {"ok": "nothing missing", "warn": "things to look at", "fail": "things missing"}.get(
+            run.lines[-1].level, run.status)
+    return run.status
+
+
+TEMPLATES.env.filters["said"] = said
+
+
 def level_of(run) -> str:
     """A check run's rail: idle until it has run, then its summary line's level."""
     if run is None or run.finished is None or not run.lines:

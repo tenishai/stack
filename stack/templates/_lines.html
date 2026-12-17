@@ -2,7 +2,7 @@
    finished block carries no trigger, so polling stops with it. The header's
    badge rides along out of band, so it clears when the run does. #}
 {% if oob %}<span id="going" hx-swap-oob="true">{% if runner.active() %}<span class="badge b-running">run #{{ runner.active().id }} going</span>{% endif %}</span>
-<span id="run-status" class="badge b-{{ run.status }}" hx-swap-oob="true">{{ run.status }}</span>{% endif %}
+<span id="run-status" class="badge b-{{ run.status }}" hx-swap-oob="true">{{ run | said }}</span>{% endif %}
 <section id="lines" class="stage rail-{{ 'main' if run.finished is none else ('ok' if run.status == 'done' else 'fail') }}"
      {% if run.finished is none %}hx-get="/runs/{{ run.id }}/lines" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <div class="stage-head">
@@ -22,7 +22,15 @@
     <form method="post" action="/runs/{{ run.id }}/resume"><button type="submit">Done, it is there</button></form>
   </div>
   {% endif %}
-  {% for l in run.lines %}
+  {# A finished check: its verdict and the next press first, in its colour; the
+     rows that led to it below. A person skims for the one big thing, and the
+     verdict was the nineteenth line in the same type as the rest (2026-12-16). #}
+  {% set verdict = run.lines[-1] if run.kind == "check" and run.finished is not none and run.lines else none %}
+  {% if verdict %}
+  <div class="verdict {{ verdict.level }}"><span>{{ verdict.text }}</span>
+    <form method="get" action="/p/{{ run.profile }}" class="inline"><button type="submit">Back to {{ run.profile }}</button></form></div>
+  {% endif %}
+  {% for l in (run.lines[:-1] if verdict else run.lines) %}
   <div class="line {{ l.level }}"><span class="text">{{ l.text }}</span></div>
   {% else %}
   <p class="muted" style="margin:0">opening the hands on the install…</p>
