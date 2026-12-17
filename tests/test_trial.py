@@ -22,6 +22,7 @@ from stack.model import Stack
 from stack.preflight import check_github, check_tools
 from stack.profiles import Profile, Profiles
 from stack.runs import Runner, Target
+from stack.steps import merge_contract
 from stack.ui import make_app, shipped_stack_file
 from tests.fakes import FakeGcloud, FakeGitHub, FakeKubectl
 
@@ -46,6 +47,13 @@ def test_the_trial_room_config_names_no_github():
     stack = Stack.load(TRIAL, THREE)
     kobo = next(a for a in stack.apps if a.name == "kobo")
     assert set(kobo.secrets) == {"kobo-config", "kobo-cabal"}     # no kobo-github: no App key to mount
+    # and the contract mounts none: kobo's own gojira.yaml requires the key file,
+    # and a pod with a required mount on a missing Secret never starts (trial run 1)
+    assert [m["name"] for m in kobo.contract["secret_mounts"]] == ["kobo-config"]
+    upstream = {"secret_mounts": [{"name": "kobo-config", "path": "/config/config.yaml", "key": "config.yaml"},
+                                  {"name": "kobo-github", "path": "/secrets/github/private-key.pem", "key": "private-key.pem"}]}
+    merge_contract(upstream, kobo.contract)
+    assert [m["name"] for m in upstream["secret_mounts"]] == ["kobo-config"]   # a list replaces, so the key mount goes
     src = kobo.secrets["kobo-config"]["config.yaml"]
     text = (TRIAL.parent / src.arg).read_text()
     assert site.tokens_in(text) <= {"project", "region", "cluster", "operator", "gojira_token"}
