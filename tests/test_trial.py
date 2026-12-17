@@ -177,10 +177,12 @@ def test_the_add_form_asks_the_one_question_and_picks_the_recipe(tmp_path):
     client, profiles, *_ = _page(tmp_path, FULL)
     form = client.get("/").text
     assert "The stack lets you spin up AI agents and coordinate them." in form  # what the stack is, first
-    # GitHub is the default, and the trial cannot be chosen, until the trial's
-    # Gojira and kobo releases are out; the server still takes github=no
-    assert 'name="github" value="yes" checked' in form
-    assert 'name="github" value="no" disabled>' in form
+    # The trial is the default and can be chosen; the page says what it lacks
+    assert 'name="github" value="no" checked>' in form
+    assert 'name="github" value="yes">' in form
+    assert "disabled" not in form.split('name="github"')[1].split("</div>")[0]
+    assert "coming soon" not in form
+    assert "making your own agents needs GitHub for now" in form
     client.post("/profiles", data={"name": "quick", "github": "no"}, follow_redirects=False)
     client.post("/profiles", data={"name": "full", "github": "yes"}, follow_redirects=False)
     book = Profiles.load(profiles)

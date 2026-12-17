@@ -8,6 +8,11 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **Trying it without GitHub is the default, and can be chosen.** Gojira
+  installs without a GitHub App (v1.9.0) and kobo starts a room with no GitHub
+  organization (v0.3.106), so the add form no longer greys the choice out.
+  The page says what the trial lacks: making your own agents needs GitHub
+  until kobo can hand them to Gojira (tenishai/kobo#655).
 - **The first page says what the stack is**: "The stack lets you spin up AI
   agents and coordinate them." (Shaz's words), above what an install is.
 - **The first page speaks plainly.** It is called Installs (it said Profiles
