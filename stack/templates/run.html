@@ -10,6 +10,14 @@
   </div>
 </div>
 {% include "_lines.html" %}
+{% if run.kind == "check" and run.finished is not none %}
+{# The check's last line says what to press next; the press is here. #}
+<section class="stage rail-{{ 'ok' if run.status == 'done' else 'fail' }}">
+  <div class="stage-body">
+    <form method="get" action="/p/{{ run.profile }}" class="inline"><button type="submit">Back to {{ run.profile }}</button></form>
+  </div>
+</section>
+{% endif %}
 {% if run.status == "done" and run.doors %}
 {# The install is done: what to open now. The button starts the port-forward
    under stack ui and sends the browser there; the command is the same by hand. #}

@@ -183,6 +183,48 @@ def environment(stack: Stack | None) -> str:
     return envs.pop() if len(envs) == 1 else ""
 
 
+def check_section(what: str, apps: list[str]) -> str:
+    """The heading a check row sits under on the run page: the app it names,
+    GitHub, the cluster, or this machine (tools, sign-in)."""
+    name = what.split(":")[0]
+    if name in apps:
+        return name
+    if name in ("gh", "gh login", "GitHub"):
+        return "GitHub"
+    if name == "Gojira":
+        return "The cluster"
+    return "On this machine"
+
+
+def grouped_checks(checks: list[_preflight.Check], apps: list[str]) -> list[tuple[str, list[_preflight.Check]]]:
+    """The rows under their headings, each heading once, in reading order:
+    this machine, GitHub, the cluster, then each app in the file's order."""
+    order = ["On this machine", "GitHub", "The cluster", *apps]
+    groups: dict[str, list[_preflight.Check]] = {h: [] for h in order}
+    for c in checks:
+        groups.setdefault(check_section(c.what, apps), []).append(c)
+    return [(h, rows) for h, rows in groups.items() if rows]
+
+
+def check_verdict(checks: list[_preflight.Check], profile: str) -> tuple[str, str]:
+    """The check's last line: a verdict and the next thing to press. The first
+    stranger run's check ended "0 missing, 5 to look at" and the person asked
+    whether that meant go ahead (2026-12-16)."""
+    fails = sum(1 for c in checks if c.status == "fail")
+    warns = sum(1 for c in checks if c.status == "warn")
+    if fails:
+        return "fail", (f"{fails} thing{'s are' if fails > 1 else ' is'} missing (in red above). "
+                        f"Fix {'them' if fails > 1 else 'it'}, then run the check again.")
+    if any(c.what == "Gojira" and c.status == "warn" for c in checks):
+        return "ok", ("Nothing is missing. Gojira isn't installed yet, so the apps can't be checked until it is. "
+                      f"Next: go back to {profile} and press Install Gojira.")
+    if any(c.what.endswith(": Gojira") and c.detail.startswith("not connected") for c in checks):
+        return "ok", f"Nothing is missing. Next: press Install on the {profile} page."
+    if warns:
+        return "warn", f"Everything is installed. {warns} thing{'s' if warns > 1 else ''} to look at (in amber above)."
+    return "ok", "Everything is in place. Nothing to do."
+
+
 def level_of(run) -> str:
     """A check run's rail: idle until it has run, then its summary line's level."""
     if run is None or run.finished is None or not run.lines:
@@ -654,18 +696,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             return notice(request, 422, error, link=f"/p/{name}", link_text=f"Back to {name}")
 
         def work(run: _runs.Run):
-            section = None
             checks = preflight(stack, profile.target())
-            for c in checks:
-                head = c.what.split(":")[0] if ":" in c.what else "tools"
-                if head != section:
-                    run.add("head", head)
-                    section = head
-                run.add(c.status, f"{c.what}" + (f" — {c.detail}" if c.detail else ""))
-            fails = sum(1 for c in checks if c.status == "fail")
-            warns = sum(1 for c in checks if c.status == "warn")
-            run.add("fail" if fails else "warn" if warns else "ok",
-                    f"{fails} missing, {warns} to look at" if fails or warns else "nothing missing")
+            for head, rows in grouped_checks(checks, [a.name for a in stack.apps]):
+                run.add("head", head)
+                for c in rows:
+                    run.add(c.status, f"{c.what}" + (f" — {c.detail}" if c.detail else ""))
+            run.add(*check_verdict(checks, name))
 
         return _started(request, runner.start(name, "check", "preflight", work))
 

@@ -17,7 +17,6 @@ from pathlib import Path
 
 from stack import envfile
 from stack.clients import (
-    AppRow,
     GitHubClient,
     GojiraClient,
     KubectlCLI,
@@ -268,20 +267,18 @@ def check_github(stack: Stack, github: GitHubClient) -> list[Check]:
     return out
 
 
-def check_cluster(stack: Stack, kubectl: KubectlClient, gojira: GojiraClient,
-                  not_installed: str = "not connected; Install does it") -> list[Check]:
+def check_cluster(stack: Stack, kubectl: KubectlClient, gojira: GojiraClient) -> list[Check]:
     """Each app on the Gojira: its row, its pods, and what it runs against
     what the file pins. A differing pin is a warn, not a fail: Upgrade is the
-    answer, and the row says so. An app with no row says `not_installed` — the
-    default words (a Gojira is there, this app is not on it: Install *the app*).
-    The empty-cluster branch of `preflight` overrides it to "Install Gojira
-    first", because there Gojira itself is what is missing."""
+    answer, and the row says so. An app with no row says so (a Gojira is there,
+    this app is not on it: Install *the app*). When Gojira itself is missing,
+    `preflight` says that once instead of once per app."""
     out = []
     rows = {r.name: r for r in gojira.apps()}
     for app in stack.apps:
         row = rows.get(app.name)
         if row is None:
-            out.append(Check(f"{app.name}: Gojira", "warn", not_installed))
+            out.append(Check(f"{app.name}: Gojira", "warn", "not connected; Install does it"))
             continue
         if row.status == "active":
             out.append(Check(f"{app.name}: Gojira", "ok", "active"))
@@ -321,59 +318,6 @@ def _short(image: str) -> str:
     return head.split("/")[-1] + (f"@{digest[:19]}…" if digest else "")
 
 
-class _NoGojira(GojiraClient):
-    """A Gojira client for a cluster with no Gojira: no apps, nothing to close.
-    `check_cluster` gives every app the "not installed yet" row against it.
-    Subclasses the `GojiraClient` Protocol so it is a `GojiraClient` (mypy); the
-    mutating members raise — there is no Gojira to mutate."""
-
-    def apps(self) -> list[AppRow]:
-        return []
-
-    def url(self):
-        return ""
-
-    def clusters(self) -> list[dict]:
-        return []
-
-    def register_cluster(self, name: str, gcp_project: str, location: str, gke_cluster: str, ar_repo: str) -> None:
-        raise ToolError("no Gojira on this cluster")
-
-    def app(self, app_id: int) -> AppRow:
-        raise ToolError(f"no app {app_id}")
-
-    def connect(self, name: str, repo: str, workload_class: str, environment: str, namespace: str,
-                auto_merge: bool) -> AppRow:
-        raise ToolError("no Gojira on this cluster")
-
-    def provision(self, app_id: int) -> None:
-        raise ToolError("no Gojira on this cluster")
-
-    def sync(self, app_id: int) -> AppRow:
-        raise ToolError(f"no app {app_id}")
-
-    def upgrade(self, app_id: int, image: str) -> AppRow:
-        raise ToolError("no Gojira on this cluster")
-
-    def connect_contract(self, name, contract, base_files, environment, namespace) -> AppRow:
-        raise ToolError("no Gojira on this cluster")
-
-    def contract_of(self, app_id: int) -> tuple[str, dict[str, str]]:
-        raise ToolError(f"no app {app_id}")
-
-    def set_contract(self, app_id: int, contract: str, base_files: dict[str, str]) -> None:
-        raise ToolError("no Gojira on this cluster")
-
-    def api_token(self) -> str:
-        raise ToolError("no Gojira on this cluster")
-
-    def health(self) -> dict:
-        return {"ok": False}
-
-    def close(self):
-        pass
-
-
 def _terraform_cluster(env_file: Path | None) -> dict[str, str] | None:
     """What the env file says terraform makes (PROJECT/REGION/CLUSTER) when it
     says GOJIRA_TERRAFORM=1 and names a CLUSTER; else None. The page's
@@ -411,8 +355,9 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
     # context. List the namespaces first — a cluster that cannot be read at all
     # (a stranger's context, a dead server) returns None and stays a fail; a
     # reachable cluster with no Gojira namespace is a plain word (warn) and the app
-    # rows still run ("not installed yet — Install Gojira first"). `open_gojira`
-    # keeps raising for `perform`, the real install path.
+    # reachable cluster with no Gojira namespace is a plain word (warn), said once
+    # rather than once per app: what is missing is Gojira, not the apps.
+    # `open_gojira` keeps raising for `perform`, the real install path.
     try:
         kubectl = KubectlCLI(stack.gojira.kube_context, env=target.env)
         listed = kubectl.namespaces()
@@ -421,14 +366,12 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
     if listed is None and (made := _terraform_cluster(target.env_file)) is not None:
         # no cluster yet: Install Gojira makes it; the rows say so in plain words
         out.append(Check("Gojira", "warn", f"no cluster yet: Install Gojira makes {made['CLUSTER']} in "
-                                           f"{made['PROJECT'] or '<project>'} ({made['REGION'] or '<region>'})"))
-        out += [Check(f"{app.name}: Gojira", "warn", "not installed yet — Install Gojira first") for app in stack.apps]
+                                           f"{made['PROJECT'] or '<project>'} ({made['REGION'] or '<region>'}); "
+                                           "the apps are checked once it's there"))
         return out
     if listed is not None and stack.gojira.namespace not in listed:
-        out.append(Check("Gojira", "warn", "no Gojira on this cluster yet"))
-        # empty cluster: what is missing is Gojira itself, so the app rows say so
-        out += check_cluster(stack, kubectl, _NoGojira(),
-                             not_installed="not installed yet — Install Gojira first")
+        out.append(Check("Gojira", "warn", "no Gojira on this cluster yet; Install Gojira puts it there, "
+                                           "and the apps are checked once it's there"))
         return out
     try:
         kubectl, gojira = open_gojira(stack, target, say=lambda _: None)

@@ -245,7 +245,7 @@ def test_no_cluster_yet_is_a_warn_naming_what_install_gojira_makes(tmp_path, mon
     """The stranger's Check before the cluster exists said FAIL "has no namespace
     'gojira'. Is KUBECONFIG the install's…": a riddle for a cluster terraform has
     not made yet. With the env file saying terraform makes it, the row is a warn
-    in plain words and the app rows say "Install Gojira first"."""
+    in plain words, said once: no row per app repeats it."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
     f = bindir / "kubectl"
@@ -261,8 +261,8 @@ apps:
     target.env_file = env
     checks = preflight(stack, target)
     gojira = _by(checks, "Gojira")
-    assert gojira.status == "warn" and gojira.detail == "no cluster yet: Install Gojira makes gojira-sandbox in my-proj (us-central1)"
-    assert _by(checks, "kobo: Gojira").status == "warn" and "Install Gojira first" in _by(checks, "kobo: Gojira").detail
+    assert gojira.status == "warn" and gojira.detail.startswith("no cluster yet: Install Gojira makes gojira-sandbox in my-proj (us-central1)")
+    assert not [c for c in checks if c.what == "kobo: Gojira"]   # said once, not once per app
     assert "KUBECONFIG" not in gojira.detail
 
 
@@ -293,7 +293,7 @@ apps:
 def test_an_empty_cluster_is_a_plain_word_and_every_row_runs(tmp_path, monkeypatch):
     """Criterion 2 (Ember 09): a reachable cluster with no gojira namespace is a
     plain warn ("no Gojira on this cluster yet"), not the refusal, and every other
-    row still ran — the apps say "not installed yet — Install Gojira first". This is
+    row still ran; the apps get no row, Gojira itself is what is missing. This is
     the case `preflight` used to refuse on and return early (no app rows).
     The fake kubectl answers `get ns --no-headers` with a list that lacks gojira,
     so the cluster is reachable but empty."""
@@ -320,9 +320,8 @@ apps:
     assert by["Gojira"].status == "warn" and "no Gojira on this cluster yet" in by["Gojira"].detail
     # every other row still ran
     assert by["kubectl"].status == "ok"
-    # the app row says not installed yet — Install Gojira first (the new wording)
-    kobo = _by(checks, "kobo: Gojira")
-    assert kobo.status == "warn" and "not installed yet" in kobo.detail and "Install Gojira first" in kobo.detail
+    # no app row: Gojira itself is what is missing, said once
+    assert not [c for c in checks if c.what == "kobo: Gojira"]
 
 
 def test_an_unconnected_app_on_an_installed_go_jira_keeps_the_old_words(tmp_path):
@@ -370,9 +369,8 @@ apps:
     checks = preflight(stack, target)
     gojira = _by(checks, "Gojira")
     assert gojira.status == "warn" and "no Gojira on this cluster yet" in gojira.detail
-    # the app row ran and carries the empty-cluster words
-    kobo = _by(checks, "kobo: Gojira")
-    assert kobo.status == "warn" and "Install Gojira first" in kobo.detail
+    # no app row: Gojira itself is what is missing, said once
+    assert not [c for c in checks if c.what == "kobo: Gojira"]
 
 
 def test_kubectlcli_namespaces_returns_str_not_bytes(tmp_path, monkeypatch):
@@ -428,9 +426,8 @@ apps:
     # reached open_gojira: an ok row naming the context (NOT the empty-case warn)
     assert gojira.status == "ok" and "context" in gojira.detail
     assert "no Gojira on this cluster yet" not in gojira.detail
-    # the app row ran (it is not the empty-cluster "Install Gojira first" warn)
-    kobo = _by(checks, "kobo: Gojira")
-    assert "Install Gojira first" not in kobo.detail
+    # the app row ran (a Gojira is there, so the app gets its own row)
+    assert _by(checks, "kobo: Gojira") is not None
 
 
 def test_a_cluster_object_with_no_clone_is_read_from_github_not_a_stop(tmp_path):
