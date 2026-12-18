@@ -55,6 +55,7 @@ from typing import Any
 
 import yaml
 
+from stack import seed
 from stack.clients import (
     AppRow,
     CabalClient,
@@ -125,6 +126,7 @@ class Options:
     rollout_seconds: float = 900.0
     bootstrap_seconds: float = 300.0     # cabal's code is good for five minutes
     iam_settle_seconds: float = 60.0     # a new deploy identity is usable after about this
+    agent_wait_seconds: float = 900.0    # an agent the room makes: compose, publish, deploy, hello
     token_ttl_days: int = 90
     yes: bool = False                    # upgrade: the data_mount backup gate was answered
     merge_pins: bool = False             # upgrade: merge the pin PR this run opens (the UI: the press is the review)
@@ -297,6 +299,7 @@ class Installer:
             else:
                 self.report.note(f"{app.name}: no tokens left to mint, bootstrap skipped", self.o.say)
         self.run_setup(app, fresh=fresh)
+        self.seed_agents(app, fresh=fresh)
         return row
 
     def install_from_contract(self, app: App, fresh: bool) -> AppRow:
@@ -330,6 +333,7 @@ class Installer:
             else:
                 self.report.note(f"{app.name}: no tokens left to mint, bootstrap skipped", self.o.say)
         self.run_setup(app, fresh=fresh)
+        self.seed_agents(app, fresh=fresh)
         return row
 
     def contract_for(self, app: App, existing: str = "") -> tuple[str, dict[str, str]]:
@@ -406,6 +410,59 @@ class Installer:
             self.c.kubectl.restart(app.namespace, app.name)
             self.report.note(f"{app.name}: restarted to read what setup made", self.o.say)
             self.wait_ready(app)
+
+    def seed_agents(self, app: App, *, fresh: bool) -> None:
+        """Step 11: the agents the file asks the app to make (`agents:`), each
+        through the app's own API from inside its pod, then waited for until it
+        runs or the app says why it did not. Same rule as setup for when it runs:
+        a fresh install, a run that failed before it got here, or the app asked
+        for by name. An agent the app already has is left as it is."""
+        if not app.agents:
+            return
+        if not fresh and app.name not in self._named:
+            self.report.note(f"{app.name}: its agents are kept as they are (name {app.name} to ask again)",
+                             self.o.say)
+            return
+        for agent in app.agents:
+            self.o.say(f"  {app.name}: asking it to make the agent {agent.name}")
+            self.o.now(f"{app.name}: making the agent {agent.name}")
+            try:
+                out = self.c.kubectl.exec(app.namespace, app.name, seed.create_command(app.api_in_pod, agent))
+            except ToolError as exc:
+                raise ToolError(f"{app.name}: could not ask for the agent {agent.name}: {exc}") from None
+            made = seed.read_create(agent.name, out)
+            if made.exists:
+                self.report.note(f"{app.name}: the agent {agent.name} is already there", self.o.say)
+                continue
+            if made.refused:
+                raise ToolError(f"{app.name} would not make the agent {agent.name}: {made.refused}")
+            self._wait_agent(app, agent.name)
+
+    def _wait_agent(self, app: App, name: str) -> None:
+        deadline = time.monotonic() + self.o.agent_wait_seconds
+        seen: dict[str, str] = {}
+        while True:
+            try:
+                out = self.c.kubectl.exec(app.namespace, app.name, seed.status_command(app.api_in_pod, name))
+            except ToolError as exc:
+                raise ToolError(f"{app.name}: could not read how the agent {name} is doing: {exc}") from None
+            state = seed.read_status(name, out)
+            for label, status in state.steps:
+                if seen.get(label) != status and status != "pending":
+                    seen[label] = status
+                    self.o.say(f"    {name}: {label}: {seed.STEP_WORDS.get(status, status)}")
+            self.o.now(f"{app.name}: making the agent {name} ({state.doing or state.status})")
+            if state.status == "ready":
+                self.o.now("")
+                self.report.note(f"{app.name}: the agent {name} is up; talk to it in the room", self.o.say)
+                return
+            if state.status == "failed":
+                raise ToolError(f"{app.name}: the agent {name} did not come up: {state.failure}")
+            if time.monotonic() > deadline:
+                raise ToolError(f"{app.name}: the agent {name} is still being made after "
+                                f"{self.o.agent_wait_seconds:.0f}s ({state.doing or state.status}); "
+                                f"see it in the room")
+            time.sleep(self.o.poll_seconds)
 
     def tokens_still_needed(self, cabal_app: App) -> bool:
         """A rerun on a live stack has every token Secret already; the

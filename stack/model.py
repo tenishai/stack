@@ -115,6 +115,18 @@ class Setup(BaseModel):
         return v.strip()
 
 
+class SeedAgent(BaseModel):
+    """An agent the install makes through the room's own Create once the room
+    is up, the way a person would (`agents:` on the kobo app), so the install
+    ends with someone to talk to. The room composes it and hands it to the
+    deploy platform itself; the installer only asks and waits. `persona` is a
+    persona id from the room's catalog; `model` empty is the room's default."""
+
+    name: str = Field(pattern=DNS_LABEL.pattern)
+    persona: str = Field(min_length=1)
+    model: str = ""
+
+
 class App(BaseModel):
     """One app of the stack, in the order it must come up."""
 
@@ -172,6 +184,11 @@ class App(BaseModel):
     base_files: list[str] = []
     # Once the pods are ready: a command run in the pod, then a restart (see Setup).
     setup: Setup | None = None
+    # After setup: agents made through the app's own API from inside its pod
+    # (the room, kobo), each waited for until it runs (see SeedAgent).
+    agents: list[SeedAgent] = []
+    # Where that API answers inside the pod.
+    api_in_pod: str = "http://127.0.0.1:8080"
     # What the operator opens when the install is done: `<local>:<service port>`
     # of the app's Service (named after the app), reached through a port-forward
     # the page or the printed command opens. "8090:80" is http://localhost:8090.

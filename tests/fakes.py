@@ -118,6 +118,7 @@ class FakeKubectl:
         self.calls: list[str] = []
         self.exec_output = "org-config repo: done\nskills bucket: done\n"
         self.exec_fail: str | None = None   # set: every exec raises ToolError with this text
+        self.exec_script: list[str] = []    # answers in order, before exec_output stands in
 
     def current_context(self):
         return "fake-context"
@@ -193,6 +194,8 @@ class FakeKubectl:
         self.calls.append(f"exec:{ns}/{deploy}:{' '.join(args)}")
         if self.exec_fail:
             raise ToolError(self.exec_fail)
+        if self.exec_script:
+            return self.exec_script.pop(0)
         return self.exec_output
 
     def port_forward(self, ns, target, local, remote):

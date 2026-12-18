@@ -15,13 +15,13 @@ gojira_token: "{gojira_token}"
 gojira_cluster: "{cluster}"          # the cluster name in stack.yaml
 gcp_project: "{project}"
 vertex_project: "{project}"
-vertex_location: "{region}"
+vertex_location: global                # Gemini 3 is served from the global location only
 model_group: ""                      # empty: the room grants roles/aiplatform.user to each agent directly
-models:
-  - id: vertex_ai/gemini-2.5-flash
-    label: Gemini 2.5 Flash
-  - id: vertex_ai/gemini-2.5-pro
-    label: Gemini 2.5 Pro
+models:                              # the Gemini models Vertex serves today; the 2.5 family is retired
+  - id: vertex_ai/gemini-3.8-flash
+    label: Gemini 3.8 Flash
+  - id: vertex_ai/gemini-3.1-pro-preview
+    label: Gemini 3.1 Pro (preview)
 skills_repo: kobo-skills             # created by kobo's bootstrap, in github_org
 skills_bucket: "{project}-kobo-skills"        # bucket names are global: yours must be unused
 personas_bucket: "{project}-kobo-personas"

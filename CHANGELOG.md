@@ -6,7 +6,25 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **The run can end with an agent to talk to.** `agents:` on the room names agents
+  the run asks the room to make once it is up, through the room's own Create from
+  inside its pod, the way a person would; the run shows each step the room reports
+  (compose, deployment setup, hello) and stops in the room's words when it says no
+  or an agent does not come up. An agent the room already has is left as it is. The
+  trial file carries the sample agent as a comment until a kobo release can hand
+  agents to Gojira (tenishai/kobo#676), and the room's settings for that already:
+  `bundle_registry` and the registry writer role.
+
 ### Changed
+
+- **Both files run on the Gemini models Vertex serves today.** The 2.5 family is
+  retired (a regional call 404s), so the room, the switchboard's personas and the
+  model proxy name `gemini-3.8-flash` and `gemini-3.1-pro-preview`, served from the
+  `global` location. The proxy's model list is now the install's own file
+  (`examples/stack/litellm-config.yaml`, mounted over the image's), so a model
+  change is an edit here, not a release of the proxy image.
 
 - **Trying it without GitHub is the default, and can be chosen.** Gojira
   installs without a GitHub App (v1.9.0) and kobo starts a room with no GitHub

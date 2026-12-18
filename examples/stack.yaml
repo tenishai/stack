@@ -42,7 +42,13 @@ apps:
     workload_class: web
     contract:
       identity: { gcp_roles: [roles/aiplatform.user] }   # the proxy calls Vertex as its own account
-      env: { VERTEX_PROJECT: "{project}", VERTEX_LOCATION: "{region}" }
+      env: { VERTEX_PROJECT: "{project}", VERTEX_LOCATION: global }   # Gemini 3 is served from the global location only
+      # The install's model list, over the one baked into the image (the 2.5 family is retired).
+      config_mounts:
+        - { name: litellm-config, path: /etc/litellm/config.yaml, key: config.yaml }
+    configmaps:
+      litellm-config:
+        config.yaml: file:stack/litellm-config.yaml
     secrets:
       litellm-secrets:
         LITELLM_MASTER_KEY: generate:32:litellm-master-key   # one value, shared with cabal below
