@@ -80,6 +80,13 @@ apps:
     releases: ghcr.io/tenishai/kobo
     cluster_objects: [k8s/cluster/rbac.yaml]     # the ClusterRole kobo-room, which Gojira binds via cluster_roles
     contract:
+      # kobo's own contract mounts its GitHub App key as a required file; with
+      # no App there is no Secret, and the pod waits forever on the mount (the
+      # first trial run, 2026-12-16). A list here replaces the upstream's, so
+      # the room mounts its config alone. Goes once kobo marks the key
+      # `optional: true` in its gojira.yaml.
+      secret_mounts:
+        - { name: kobo-config, path: /config/config.yaml, key: config.yaml }
       # The room makes agents: it creates their service accounts and grants them
       # roles, pushes their images, deploys through Gojira and keeps catalogs in
       # buckets. Each role must be on the install's GOJIRA_GRANTABLE_ROLES
