@@ -33,16 +33,16 @@
      any other stack file later. #}
   <div class="row">
     <div><label>GitHub</label>
-      {# GitHub is the default until the trial's two releases are out: Gojira's
-         install without an App (gojira#208) and kobo's bootstrap without an
-         organization (kobo#656). Until then the trial choice is greyed out;
-         enable it and flip the default back to the trial then. #}
-      <label class="choice"><input type="radio" name="github" value="yes" checked> Use my GitHub organization</label>
-      <label class="choice off"><input type="radio" name="github" value="no" disabled> Try it without GitHub (coming soon)</label>
-      <p class="doc"><strong>With GitHub:</strong> your team's agents and their settings live in your GitHub
-        organization. You'll create a GitHub App once, during setup.<br>
-        <strong>Without GitHub:</strong> the quickest way to try it, with nothing to set up on GitHub. It isn't ready yet,
-        so you can't choose it until the updates it needs are released.</p></div>
+      {# The trial is the default: Gojira installs without a GitHub App
+         (gojira#208, v1.9.0) and kobo bootstraps without an organization
+         (kobo#656, v0.3.106). Agents the room makes still go through GitHub
+         until kobo#655; the sentence below says so. #}
+      <label class="choice"><input type="radio" name="github" value="no" checked> Try it without GitHub</label>
+      <label class="choice"><input type="radio" name="github" value="yes"> Use my GitHub organization</label>
+      <p class="doc"><strong>Without GitHub:</strong> the quickest way to try it, with nothing to set up on GitHub.
+        Everything installs and you can look around; making your own agents needs GitHub for now.<br>
+        <strong>With GitHub:</strong> your team's agents and their settings live in your GitHub
+        organization. You'll create a GitHub App once, during setup.</p></div>
   </div>
   {% endif %}
   <div class="row">
