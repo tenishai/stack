@@ -26,7 +26,7 @@
     <span class="stage-num">1</span>
     <div class="stage-meta">
       <h2 class="stage-title">Check
-        {% if last_check %}<span class="badge b-{{ 'running' if last_check.status == 'running' else check_level }}">{{ last_check.lines[-1].text if last_check.status != 'running' and last_check.lines else last_check.status }}</span>
+        {% if last_check %}<span class="badge b-{{ 'running' if last_check.status == 'running' else check_level }}">{{ {'ok': 'nothing missing', 'warn': 'things to look at', 'fail': 'things missing'}.get(check_level, last_check.status) if last_check.status != 'running' else last_check.status }}</span>
         {% else %}<span class="badge b-idle">not checked</span>{% endif %}</h2>
       <p class="stage-purpose">Tools on PATH, the files the stack file names, gh's access to the repos' orgs, the kube context, and each app's state on Gojira. Names what is missing; grants nothing.</p>
     </div>
@@ -48,7 +48,7 @@
     {% if show_card %}
     {% if gojira_state == "no-cluster" %}
     {# the state words come first even when the App card stands in for the row #}
-    <p class="err" style="margin:0 0 4px">no cluster yet</p>
+    <p class="state" style="margin:0 0 4px">no cluster yet</p>
     <p class="muted" style="margin:0 0 10px">{{ gojira_note }}.</p>
     {% endif %}
     {# Slice 4 (criterion 3): the GitHub App is a pause card. It stands in for the
@@ -105,7 +105,7 @@
       <p class="err" style="margin:0 0 6px">{{ gojira_note }}</p>
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
+        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
         <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}
@@ -114,10 +114,10 @@
     </div>
     {% elif gojira_state == "empty" %}
     <div class="gojira-empty">
-      <p class="err" style="margin:0 0 6px">no Gojira on this cluster yet</p>
+      <p class="state" style="margin:0 0 6px">no Gojira on this cluster yet</p>
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
+        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
         <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}
@@ -126,11 +126,11 @@
     </div>
     {% elif gojira_state == "no-cluster" %}
     <div class="gojira-empty">
-      <p class="err" style="margin:0 0 6px">no cluster yet</p>
+      <p class="state" style="margin:0 0 6px">no cluster yet</p>
       <p class="muted" style="margin:0 0 6px">{{ gojira_note }}.</p>
       {% if profile.env_file %}
       <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Install Gojira</button>
+        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
         <span class="muted">makes the cluster first (terraform, about ten minutes), then installs Gojira; a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
       </form>
       {% else %}

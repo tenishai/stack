@@ -107,6 +107,9 @@ from GitHub when it is needed; nothing to copy.
 
 ## 4. Install Gojira
 
+A check before this step ends "Nothing is missing. Gojira isn't installed yet,
+so the apps can't be checked until it is. Next: go back to <name> and press
+Install Gojira", and the button is the plain one once a check has passed.
 There is no cluster yet, and the page says so: the kubeconfig has nothing to
 read, and the env file says terraform owns the cluster, so the install is offered
 against the project, region and cluster name you typed. **Install Gojira** runs
