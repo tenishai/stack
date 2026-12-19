@@ -390,10 +390,29 @@ class FakeGcloud:
     projects the operator can see, as (projectId, display name) pairs."""
 
     def __init__(self, account: str = "me@example.com",
-                 projects: list[dict[str, str]] | None = None, accounts: list[str] | None = None):
+                 projects: list[dict[str, str]] | None = None, accounts: list[str] | None = None,
+                 images: list[str] | None = None, buckets: set[str] | None = None):
         self._account = account
         self._projects = projects or []
         self._accounts = [account] if accounts is None else list(accounts)
+        self.images: list[str] = list(images or [])       # package paths in the registries
+        self.buckets: set[str] = set(buckets or set())
+        self.deleted: list[str] = []                        # "image <path>" / "bucket <name>", in order
+
+    def artifact_images(self, registry: str) -> list[str]:
+        prefix = registry.rstrip("/") + "/"
+        return sorted(i for i in self.images if i.startswith(prefix))
+
+    def delete_artifact_image(self, image: str) -> None:
+        self.images = [i for i in self.images if i != image]
+        self.deleted.append(f"image {image}")
+
+    def delete_bucket(self, name: str) -> bool:
+        if name not in self.buckets:
+            return False
+        self.buckets.discard(name)
+        self.deleted.append(f"bucket {name}")
+        return True
 
     def account(self) -> str:
         return self._account

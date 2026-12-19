@@ -29,6 +29,7 @@ from fastapi.templating import Jinja2Templates
 
 from stack import envfile as _envfile
 from stack import preflight as _preflight
+from stack import remove as _remove
 from stack import runs as _runs
 from stack import site as _site
 from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, PublicGitHub, ToolError, tool_env
@@ -260,6 +261,8 @@ def _what_words(run) -> str:
         return "Gojira"
     if run.kind == "check":
         return "check"
+    if run.kind == "remove":
+        return "everything"
     if not what or what == "every app":
         return "every app" if run.kind in ("install", "upgrade") else what
     names = [w.strip() for w in what.split(",") if w.strip()]
@@ -272,9 +275,9 @@ def run_words(run) -> RunWords:
     took = _runs.duration_words(run.elapsed)
     back = (f"/p/{run.profile}", f"Back to {run.profile}")
     what = _what_words(run)
-    verb = {"check": "Checking", "install.gojira": "Installing", "install": "Installing", "upgrade": "Upgrading"}.get(
-        run.kind, "Running")
-    subject = run.profile if run.kind == "check" else what
+    verb = {"check": "Checking", "install.gojira": "Installing", "install": "Installing", "upgrade": "Upgrading",
+            "remove": "Removing"}.get(run.kind, "Running")
+    subject = run.profile if run.kind in ("check", "remove") else what
     if run.finished is None:
         going = f"{verb} {subject}"
         if run.paused is not None:
@@ -300,6 +303,12 @@ def run_words(run) -> RunWords:
                         f"/p/{run.profile}", "Install the apps", lines_open=False)
     if run.kind == "upgrade":
         return RunWords(f"{what} upgraded", "ok", f"Done in {took}.", "", *back, lines_open=False)
+    if run.kind == "remove":
+        project = run.what or "the project"
+        return RunWords(f"{run.profile} is removed", "ok",
+                        f"Done in {took}. {project} holds nothing of this install.",
+                        f"Next: on the {run.profile} page, Remove profile forgets it on this machine too.",
+                        *back, lines_open=False)
     subject_up = "Every app is installed" if what == "every app" else f"{what} installed"
     next_text = "Next: open it below." if run.doors else ""
     return RunWords(subject_up, "ok", f"Done in {took}.", next_text, *back, lines_open=False)
@@ -840,7 +849,11 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         # said so, instead of a verdict about the world before the press.
         last_install = max((r.finished or 0.0 for r in runs if r.kind != "check" and r.finished is not None), default=0.0)
         check_stale = bool(last_check is not None and last_check.finished is not None and last_install > last_check.finished)
+        # Something of this install is on the cluster (Gojira, or an app's namespace),
+        # or the cluster itself is there to remove: the Remove fold is offered.
+        removable = gojira_state in ("installed", "namespace-only", "empty") and bool(profile.env_file)
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
+                    removable=removable,
                     sign_in=sign_in, installed=installed, installed_count=installed_count, current=current,
                     check_stale=check_stale,
                     runs=list(reversed(runs)), last_check=last_check, check_level=("idle" if check_stale else level_of(last_check)),
@@ -1320,15 +1333,79 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             pass
         return "running, version unknown"
 
+    @app.post("/p/{name}/remove")
+    def remove_install(name: str, request: Request, confirm: str = Form("")):
+        """Remove everything this install made in its project, as a run: what only
+        the stack knows (the room's agent files in the registry, its buckets),
+        then Gojira's own uninstall with --purge from the fetched release whose
+        terraform state names the cluster, then that script's --check as the
+        verdict. Confirmed by typing the cluster's name. Nothing on this machine
+        is removed: that is Remove profile, after."""
+        profile = load_profile(name)
+        if profile is None:
+            return notice(request, 404, f"no profile {name!r}", title="No such profile", link="/", link_text="Profiles")
+        stack, error = stack_or_error(profile)
+        if stack is None:
+            return notice(request, 422, error, link=f"/p/{name}", link_text=f"Back to {name}")
+        cluster = stack.cluster.name
+        project = stack.cluster.gcp_project
+        if confirm.strip() != cluster:
+            return notice(request, 422, f"Type the cluster name, {cluster}, to confirm; nothing was removed.",
+                          title="Not removed", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        env_path = Path(profile.env_file).expanduser() if profile.env_file else None
+        if env_path is None or not env_path.exists():
+            return notice(request, 422, "Remove needs the profile's env file (the one Gojira was installed with); "
+                                        "nothing was removed.", level="warn", link=f"/p/{name}/env", link_text="Go to the env form")
+        repo = _remove.state_checkout(gojira_cache("x").parent, project, cluster)
+        made_here = repo is not None
+        if repo is None:
+            repo = gojira_checkout(profile, fetching=False)
+        if repo is None or not (repo / "scripts" / "uninstall.sh").exists():
+            return notice(request, 422, "Remove needs a Gojira checkout with scripts/uninstall.sh (the release that "
+                                        "installed it is not on this machine); nothing was removed.",
+                          level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
+        target = profile.target()
+        target_env = dict(target.env)
+        target_env["GOJIRA_ENV"] = str(env_path)
+        left = _remove.leftovers(stack, profile.values(), target.stack_file.parent)
+        gc = gcloud(env=target.env)
+        checkout = repo
+
+        def work(run: _runs.Run):
+            run.add("head", "what only the stack knows")
+            if left.bundle_registry:
+                images = _remove.packages_under(gc.artifact_images(left.bundle_registry), left.bundle_registry)
+                for image in images:
+                    gc.delete_artifact_image(image)
+                    run.add("info", f"deleted the agent files {image}")
+                if not images:
+                    run.add("info", f"no agent files under {left.bundle_registry}")
+            for bucket in left.buckets:
+                run.add("info", f"deleted the bucket {bucket}" if gc.delete_bucket(bucket) else f"no bucket {bucket}")
+            if not made_here:
+                run.add("warn", f"no terraform state on this machine names {cluster} in {project}; Gojira's uninstall runs "
+                                f"from {checkout} and the cluster may be left for you to delete")
+            run.add("head", f"Gojira's uninstall, from {checkout}")
+            rc = _run_script(checkout, "uninstall.sh", ["--purge", "--yes"], target_env, run)
+            if rc != 0:
+                raise ToolError(f"Gojira's uninstall exited {rc}; its last red line says what is left")
+            run.add("head", f"what is left in {project}")
+            _run_script(checkout, "uninstall.sh", ["--check"], target_env, run)
+
+        return _started(request, runner.start(name, "remove", project, work))
+
     def _run_install(repo: Path, env: dict[str, str], run: _runs.Run) -> int:
-        """Run the checkout's scripts/install.sh as a subprocess, streaming its
+        return _run_script(repo, "install.sh", [], env, run)
+
+    def _run_script(repo: Path, name: str, args: list[str], env: dict[str, str], run: _runs.Run) -> int:
+        """Run the checkout's scripts/<name> as a subprocess, streaming its
         stdout line by line onto the run. The values travel in the environment
-        (install.sh sources gojira.env from GOJIRA_ENV), never on the command
+        (the scripts source gojira.env from GOJIRA_ENV), never on the command
         line, so no value appears on a run line. Returns the exit code; a non-zero
         exit is a stop the script's own last line carries."""
         import subprocess
-        script = str(repo / "scripts" / "install.sh")
-        proc = subprocess.Popen(["bash", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        script = str(repo / "scripts" / name)
+        proc = subprocess.Popen(["bash", script, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, bufsize=1, env=tool_env(env))
         assert proc.stdout is not None
         for line in proc.stdout:

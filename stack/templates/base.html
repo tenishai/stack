@@ -172,6 +172,12 @@
     details.profile > summary:hover { color:var(--fg); }
     details.profile[open] > summary { border-bottom:1px solid var(--line); }
     details.profile .inner { padding:4px 18px 18px; }
+    details.remove { background:var(--panel); border:1px solid var(--fail-line); border-radius:10px; margin:0 0 24px; }
+    details.remove > summary { cursor:pointer; padding:12px 18px; font-weight:600; color:var(--fail); }
+    details.remove .inner { padding:4px 18px 18px; font-size:14px; }
+    .remove-form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .remove-form label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+    .remove-form input { width:220px; padding:7px 9px; }
     form.stack label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
     form.stack label.choice { display:flex; align-items:center; gap:8px; color:var(--fg); margin:4px 0; font-size:14px; }
     form.stack label.choice input { width:auto; margin:0; }

@@ -229,7 +229,17 @@ press from this machine. To hold an app at a release on purpose, give it
 
 ## Removing it
 
-`make uninstall` in your Gojira checkout removes the apps, their identities and
-namespaces, and Gojira; `--purge` the cluster too. kobo's
-config repo and the buckets stay yours to delete. See Gojira's install guide,
-"Removing it".
+On the install's page, under History, **Remove this install**: type the
+cluster name and press **Remove everything**. One run, about ten minutes:
+the room's agent files in the registry and its buckets go first (the two
+things only the stack knows), then Gojira's own uninstall with `--purge`
+removes the apps with their identities and data, the agents the room made,
+Gojira, the cluster, the identity pool and the image registry, and ends with
+a sweep of the project that lists anything still there. The project itself,
+the services it has turned on, and anything else in it stay. Then **Remove
+profile** forgets the install on this machine.
+
+From a terminal it is `make uninstall ARGS="--purge --yes"` in the Gojira
+checkout that installed it (`~/.cache/stack/gojira/<version>`, the one whose
+`terraform/` holds the state), plus the buckets and the registry's `bundles/`
+by hand. kobo's config repo, in the GitHub shape, stays yours to delete.

@@ -308,6 +308,9 @@ class KubectlClient(Protocol):
 class GcloudClient(Protocol):
     def projects(self) -> list[dict[str, str]]: ...
     def account(self) -> str: ...
+    def artifact_images(self, registry: str) -> list[str]: ...
+    def delete_artifact_image(self, image: str) -> None: ...
+    def delete_bucket(self, name: str) -> bool: ...
     def accounts(self) -> list[str]: ...
 
 
@@ -510,6 +513,28 @@ class GcloudCLI:
                    "projectNumber": parts[2] if len(parts) > 2 else ""}
             rows.append(row)
         return rows
+
+    # --- what Remove deletes that Gojira does not know about ---
+
+    def artifact_images(self, registry: str) -> list[str]:
+        """Every image (package path) under `registry`, a `<region>-docker.pkg.dev/<project>/<repo>[/<path>]`."""
+        out = _run(["gcloud", "artifacts", "docker", "images", "list", registry, "--format=value(package)",
+                    "--include-tags"], check=False, timeout=120, env=self._env)
+        return sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
+
+    def delete_artifact_image(self, image: str) -> None:
+        """Every version of `image`, tags included."""
+        _run(["gcloud", "artifacts", "docker", "images", "delete", image, "--delete-tags", "--quiet"],
+             timeout=300, env=self._env)
+
+    def delete_bucket(self, name: str) -> bool:
+        """The bucket and everything in it; False when there is no such bucket."""
+        probe = subprocess.run(["gcloud", "storage", "buckets", "describe", f"gs://{name}"], capture_output=True,
+                               text=True, timeout=60, env=self._env)
+        if probe.returncode != 0:
+            return False
+        _run(["gcloud", "storage", "rm", "-r", f"gs://{name}", "--quiet"], timeout=600, env=self._env)
+        return True
 
 
 # --- gh ---------------------------------------------------------------------

@@ -241,6 +241,25 @@
 {% endif %}
 {% endif %}
 
+{% if removable %}
+{# The reverse of the three stages, as one press: what the stack and Gojira made
+   in the project, and nothing else. Confirmed by typing the cluster's name. #}
+<details class="remove">
+  <summary>Remove this install</summary>
+  <div class="inner">
+    <p style="margin:0 0 10px">Removes everything this install made in <strong>{{ stack.cluster.gcp_project }}</strong>:
+      the {{ stack.apps | length }} apps ({{ stack.apps | map(attribute='name') | join(', ') }}) with their identities and
+      data, the agents the room made, Gojira, the cluster <span class="mono">{{ stack.cluster.name }}</span>, the image
+      registry and the room's buckets. About ten minutes, as a run you can watch. The project itself, the services
+      it has turned on, and anything else in it stay.</p>
+    <form method="post" action="/p/{{ profile.name }}/remove" class="inline remove-form" autocomplete="off">
+      <label>Type the cluster name, <span class="mono">{{ stack.cluster.name }}</span>, to confirm <input type="text" name="confirm" placeholder="{{ stack.cluster.name }}"></label>
+      <button type="submit" class="danger" {% if busy %}disabled{% endif %}>Remove everything</button>
+    </form>
+  </div>
+</details>
+{% endif %}
+
 <details class="profile">
   <summary>Profile settings</summary>
   <div class="inner">
