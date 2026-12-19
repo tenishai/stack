@@ -188,8 +188,10 @@ Gojira deploys it, and it answers in the room's chat. That is the acceptance.
 
 What it does not do yet: make agents. The room delivers an agent through a
 GitHub repository today; handing the agent to Gojira directly is
-[tenishai/kobo#655](https://github.com/tenishai/kobo/issues/655). To go on to the
-full shape, add a second profile with your organization.
+[tenishai/kobo#676](https://github.com/tenishai/kobo/pull/676), and the trial file
+already carries the room's settings for it (the registry its agents' files go to)
+and, as a comment, the sample agent the run will ask for once a kobo release has
+it. To go on to the full shape, add a second profile with your organization.
 
 ## Who may reach the room
 

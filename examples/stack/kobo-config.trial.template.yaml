@@ -14,16 +14,20 @@ gojira_token: "{gojira_token}"
 gojira_cluster: "{cluster}"          # the cluster name in stack.yaml
 gcp_project: "{project}"
 vertex_project: "{project}"
-vertex_location: "{region}"
+vertex_location: global                # Gemini 3 is served from the global location only
 model_group: ""                      # empty: the room grants roles/aiplatform.user to each agent directly
-models:
-  - id: vertex_ai/gemini-2.5-flash
-    label: Gemini 2.5 Flash
-  - id: vertex_ai/gemini-2.5-pro
-    label: Gemini 2.5 Pro
+models:                              # the Gemini models Vertex serves today; the 2.5 family is retired
+  - id: vertex_ai/gemini-3.8-flash
+    label: Gemini 3.8 Flash
+  - id: vertex_ai/gemini-3.1-pro-preview
+    label: Gemini 3.1 Pro (preview)
 # No skills repo: skills reach the room through its bucket alone. "external" tells
 # kobo's bootstrap that nothing of its own publishes there.
 skills_publish_external: true
+# Where the room publishes each agent's files, beside the images Gojira copies
+# (the install's registry); the room's identity holds roles/artifactregistry.writer
+# on it (stack-trial.yaml). Agents go to Gojira from here (tenishai/kobo#676).
+bundle_registry: "{region}-docker.pkg.dev/{project}/apps/bundles"
 skills_bucket: "{project}-kobo-skills"        # bucket names are global: yours must be unused
 personas_bucket: "{project}-kobo-personas"
 api_base_url: http://kobo.kobo.svc.cluster.local

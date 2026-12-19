@@ -48,7 +48,13 @@ apps:
     workload_class: web
     contract:
       identity: { gcp_roles: [roles/aiplatform.user] }   # the proxy calls Vertex as its own account
-      env: { VERTEX_PROJECT: "{project}", VERTEX_LOCATION: "{region}" }
+      env: { VERTEX_PROJECT: "{project}", VERTEX_LOCATION: global }   # Gemini 3 is served from the global location only
+      # The install's model list, over the one baked into the image (the 2.5 family is retired).
+      config_mounts:
+        - { name: litellm-config, path: /etc/litellm/config.yaml, key: config.yaml }
+    configmaps:
+      litellm-config:
+        config.yaml: file:stack/litellm-config.yaml
     secrets:
       litellm-secrets:
         LITELLM_MASTER_KEY: generate:32:litellm-master-key   # one value, shared with cabal below
@@ -95,6 +101,7 @@ apps:
         gcp_roles:
           - roles/aiplatform.user
           - roles/artifactregistry.reader
+          - roles/artifactregistry.writer    # publishes each agent's files to the registry (bundle_registry)
           - roles/container.developer
           - roles/iam.serviceAccountAdmin
           - roles/resourcemanager.projectIamAdmin
@@ -114,3 +121,9 @@ apps:
     # your machine (the page's Open button, or the printed command). No sign-in
     # proxy in this shape; see Gojira's install guide for a front door with IAP.
     door: 8090:80
+    # The sample agent, made through the room's own Create once it is up, so the
+    # install ends with someone to talk to. The room hands it to Gojira itself; that
+    # needs a kobo release carrying tenishai/kobo#676, so this stays a comment until
+    # then. The room's settings above already publish the files and ask Gojira.
+    # agents:
+    #   - { name: onigiri, persona: helpful-generalist }

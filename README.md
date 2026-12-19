@@ -89,7 +89,10 @@ setup PR; otherwise the run prints the link and waits. `setup:` is a command
 run in the app's pod once its pods are ready (kobo's `python -m
 kobo_api.bootstrap` makes the org's config repo, buckets and personas), with
 `restart: true` when the app reads what it made at start; it runs when the app
-was not fully up before the run and when the app is installed by name. `door: <local>:<port>` is what
+was not fully up before the run and when the app is installed by name. `agents:` on the room
+names agents the run asks the room to make once it is up, through the room's own Create from
+inside its pod, and waits for each to run (the room composes it and hands it to Gojira itself);
+same rule for when it runs as `setup:`, and an agent the room already has is left as it is. `door: <local>:<port>` is what
 you open when the run is done: the page's **Open** button port-forwards the
 app's Service there, and `stack install` prints the command.
 
