@@ -239,7 +239,7 @@ a sweep of the project that lists anything still there. The project itself,
 the services it has turned on, and anything else in it stay. Then **Remove
 profile** forgets the install on this machine.
 
-From a terminal it is `make uninstall ARGS="--purge --yes"` in the Gojira
-checkout that installed it (`~/.cache/stack/gojira/<version>`, the one whose
-`terraform/` holds the state), plus the buckets and the registry's `bundles/`
-by hand. kobo's config repo, in the GitHub shape, stays yours to delete.
+From a terminal it is `TF_DIR=~/.config/stack/<name>/terraform make uninstall
+ARGS="--purge --yes"` in any fetched Gojira checkout (`~/.cache/stack/gojira/<version>`):
+terraform's state for the install lives beside its env file, plus the buckets
+and the registry's `bundles/` by hand. kobo's config repo, in the GitHub shape, stays yours to delete.

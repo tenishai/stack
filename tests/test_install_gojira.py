@@ -386,3 +386,31 @@ def test_namespace_only_says_so_and_offers_install(tmp_path):
     # no version claimed (the namespace is not a running Gojira)
     assert "is on this cluster" not in page
     assert "v1.3.1" not in page
+
+def test_install_hands_the_scripts_a_terraform_directory_of_the_installs_own(tmp_path, monkeypatch):
+    """The state `terraform` keeps lives beside the env file, not in the fetched
+    release (two installs with one release shared one state; a hand-deleted
+    cluster's state made the next install refuse). The release's files are copied
+    in; an older install's state in the release is moved over once, and said."""
+    import json
+
+    monkeypatch.setenv("STACK_CACHE", str(tmp_path / "cache"))
+    cache = tmp_path / "cache" / "gojira"
+    install = _fake_install(tmp_path)                      # the profile's checkout (gojira_repo)
+    (install / "terraform").mkdir()
+    (install / "terraform" / "main.tf").write_text("# tf")
+    # the script says what TF_DIR it was handed
+    (install / "scripts" / "install.sh").write_text("#!/usr/bin/env bash\necho \"tfdir: $TF_DIR\"\nexit 0\n")
+    older = cache / "v1.10.3" / "terraform"
+    older.mkdir(parents=True)
+    (older / "terraform.tfstate").write_text(json.dumps({"resources": [{"type": "google_container_cluster", "instances": [
+        {"attributes": {"project": "vidios-qa", "name": "gojira-sandbox"}}]}]}))
+    site = _site(tmp_path, install=install, kubectl=_k8s(ns_exists=False))
+    site.post("/p/prod/install-gojira", follow_redirects=False)
+    run = site.runner.runs[1]
+    _wait(run)
+    texts = [ln.text for ln in run.lines]
+    tf_dir = site.env.parent / "terraform"
+    assert f"tfdir: {tf_dir}" in texts and (tf_dir / "main.tf").read_text() == "# tf"
+    assert (tf_dir / "terraform.tfstate").exists() and not (older / "terraform.tfstate").exists()
+    assert any(t.startswith("terraform's state for gojira-sandbox moved from") for t in texts)

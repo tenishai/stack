@@ -46,7 +46,7 @@ def _state(root: Path, version: str, project: str, cluster: str) -> Path:
     return root / version
 
 
-def test_the_uninstall_runs_from_the_release_whose_state_made_the_cluster(tmp_path):
+def test_the_state_an_older_install_left_in_a_release_is_found_by_its_cluster(tmp_path):
     cache = tmp_path / "cache"
     _state(cache, "v1.10.3", "p", "c")             # the one that made it
     _state(cache, "v1.10.4", "other", "c")         # newer, another project's
@@ -57,12 +57,43 @@ def test_the_uninstall_runs_from_the_release_whose_state_made_the_cluster(tmp_pa
     assert remove.state_checkout(cache, "p", "c") is None
 
 
+def test_terraform_state_lives_with_the_install_not_with_the_release(tmp_path):
+    """The first real Remove press (2026-12-20) stopped before it began: the fetched
+    release's terraform/ held the state of a cluster deleted by hand, so a new
+    cluster of another name read as "replace" and install.sh refused. Two installs
+    from one machine with one Gojira release shared one state. The state goes with
+    the profile; the release's files are copied in each run; an older install's
+    state is moved over once, and said."""
+    cache = tmp_path / "cache"
+    old = _state(cache, "v1.10.4", "p", "c")
+    (old / "terraform" / "main.tf").write_text("# v1.10.4")
+    (old / "terraform" / ".terraform.lock.hcl").write_text("lock")
+    (old / "terraform" / "terraform.tfstate.backup").write_text("{}")
+    profile_dir = tmp_path / "config" / "t"
+
+    d, note = remove.terraform_dir(profile_dir, old, cache, "p", "c")
+    assert d == profile_dir / "terraform" and (d / "main.tf").read_text() == "# v1.10.4"
+    assert (d / ".terraform.lock.hcl").exists() and (d / "terraform.tfstate.backup").exists()
+    assert remove.has_state_for(d, "p", "c") and not (old / "terraform" / "terraform.tfstate").exists()
+    assert note.startswith("terraform's state for c moved from") and "stays with this install" in note
+
+    new = _state(cache, "v1.10.5", "other", "x")               # a newer release, fetched later
+    (new / "terraform" / "main.tf").write_text("# v1.10.5")
+    d2, note2 = remove.terraform_dir(profile_dir, new, cache, "p", "c")
+    assert d2 == d and (d / "main.tf").read_text() == "# v1.10.5"   # the newer files, the same state
+    assert remove.has_state_for(d, "p", "c") and note2 == ""         # nothing to move: it is here already
+
+    other = tmp_path / "config" / "u"                            # a second install on this machine
+    d3, note3 = remove.terraform_dir(other, new, cache, "p", "elsewhere")
+    assert d3 != d and not remove.has_state_for(d3, "p", "elsewhere") and note3 == ""
+
+
 def _fake_uninstall(d: Path, *, rc: int = 0) -> None:
     (d / "scripts").mkdir(parents=True, exist_ok=True)
     (d / "scripts" / "uninstall.sh").write_text(
         "#!/usr/bin/env bash\n"
         "if [ -n \"${GOJIRA_ENV:-}\" ]; then set -a; source \"$GOJIRA_ENV\" 2>/dev/null || true; set +a; fi\n"
-        "echo \"uninstall: args=$* PROJECT=$PROJECT\"\n"
+        "echo \"uninstall: args=$* PROJECT=$PROJECT TF_DIR=$TF_DIR\"\n"
         "case \" $* \" in *--check*) echo '  kept  identity pool gojira'; exit 0;; esac\n"
         "printf '\\033[1m== 1/6 connected apps\\033[0m\\n'; echo 'removing kobo'\n"
         f"exit {rc}\n")
@@ -90,7 +121,7 @@ def _site(tmp_path, monkeypatch, *, rc=0, state=True):
     site.post("/profiles", data={"name": "t", "stack_file": str(EXAMPLES / "stack-trial.yaml"), "env_file": str(env),
                                  "kubeconfig": str(tmp_path / "kubeconfig"), "gcp_project": "p", "region": "us-central1",
                                  "cluster": "c"})
-    site.runner, site.gc, site.repo = runner, gc, repo
+    site.runner, site.gc, site.repo, site.env = runner, gc, repo, env
     return site
 
 
@@ -119,10 +150,13 @@ def test_remove_deletes_what_the_stack_knows_then_runs_gojiras_uninstall_then_ch
     texts = [ln.text for ln in run.lines]
     assert "deleted the agent files us-central1-docker.pkg.dev/p/apps/bundles/onigiri" in texts
     assert f"Gojira's uninstall, from {site.repo}" in texts
-    assert "uninstall: args=--purge --yes PROJECT=p" in texts and "uninstall: args=--check PROJECT=p" in texts
+    tf_dir = site.env.parent / "terraform"
+    assert f"uninstall: args=--purge --yes PROJECT=p TF_DIR={tf_dir}" in texts and f"uninstall: args=--check PROJECT=p TF_DIR={tf_dir}" in texts
+    assert (tf_dir / "terraform.tfstate").exists() and any("moved from" in t and "stays with this install" in t for t in texts)
     assert "1/6 connected apps" in texts and "[1m" not in "".join(texts)      # the script's own headings, undressed
-    assert texts.index("uninstall: args=--purge --yes PROJECT=p") > texts.index("deleted the bucket p-kobo-personas")
-    assert texts.index("uninstall: args=--check PROJECT=p") > texts.index("uninstall: args=--purge --yes PROJECT=p")
+    purge, check = [i for i, t in enumerate(texts) if t.startswith("uninstall: args=--purge")][0], \
+        [i for i, t in enumerate(texts) if t.startswith("uninstall: args=--check")][0]
+    assert purge > texts.index("deleted the bucket p-kobo-personas") and check > purge
     assert "kept  identity pool gojira" in texts                        # the --check sweep's own rows, as the verdict's lines
     w = run_words(run)
     assert (w.title, w.level, w.outcome) == ("t is removed", "ok", "Done in 0 s. p holds nothing of this install.")
@@ -139,7 +173,7 @@ def test_a_failed_uninstall_is_a_stop_that_points_at_its_last_red_line(tmp_path,
     assert run.status == "failed"
     w = run_words(run)
     assert w.title == "Removing t stopped" and "Gojira's uninstall exited 1" in w.outcome
-    assert not any("--check" in ln.text for ln in run.lines)        # no verdict on a run that stopped
+    assert not any("args=--check" in ln.text for ln in run.lines)   # no verdict on a run that stopped
 
 
 def test_without_the_releases_state_the_run_says_the_cluster_may_be_left(tmp_path, monkeypatch):
@@ -149,6 +183,7 @@ def test_without_the_releases_state_the_run_says_the_cluster_may_be_left(tmp_pat
     _wait(run)
     warn = [ln.text for ln in run.lines if ln.level == "warn"]
     assert warn and "no terraform state on this machine names c in p" in warn[0] and "may be left" in warn[0]
+    assert not any("--check" in ln.text and "TF_DIR=" not in ln.text for ln in run.lines)
     assert run.status == "done"
 
 
