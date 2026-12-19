@@ -16,6 +16,7 @@ forgets them, the cluster and the repos remember.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -44,6 +45,30 @@ from stack.steps import (
 )
 
 LEVELS = ("head", "info", "ok", "warn", "fail")
+# Terminal colour and cursor codes. A tool that writes for a terminal (terraform,
+# gcloud) dresses its lines in them; a page shows them as "[1m" and "[0m" around
+# every word (Shaz's screenshot of run #6, 2026-12-19). Stripped where a line is
+# recorded, so no page, file or test ever sees one.
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
+
+
+def plain(text: str) -> str:
+    """`text` with its terminal codes removed."""
+    return ANSI.sub("", text)
+
+
+def duration_words(seconds: float) -> str:
+    """How long a run took, the way a person says it: "40 s", "3 min", "1 h 12 min"."""
+    s = max(0, int(seconds))
+    if s < 60:
+        return f"{s} s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m} min" if s < 10 else f"{m} min {s} s"
+    h, m = divmod(m, 60)
+    return f"{h} h {m} min" if m else f"{h} h"
+
+
 @dataclass
 class Target:
     stack_file: Path
@@ -212,6 +237,8 @@ class Run:
     now: str = ""
     # What a finished install offers to open (Report.doors); the page shows a button per door.
     doors: list = field(default_factory=list)
+    # The apps the stack file names, so a finished Gojira install can say what comes next by name.
+    apps: list[str] = field(default_factory=list)
     # Slice 6 (criterion 7): every line also goes to the run's file, so a restarted
     # `stack ui` shows what completed. Set by the Runner; None for an unkept run.
     sink: Callable[[dict], None] | None = field(default=None, repr=False, compare=False)
@@ -224,20 +251,39 @@ class Run:
 
     def add(self, level: str, text: str) -> None:
         assert level in LEVELS
+        text = plain(text)
         self.lines.append(Line(level, text))
         if self.sink is not None:
             self.sink({"level": level, "text": text})
 
     def set_now(self, text: str) -> None:
-        self.now = text
+        self.now = plain(text)
 
     def say(self, text: str) -> None:
-        """The engine's `say`: `== app` headings, everything else a step."""
-        text = text.rstrip()
+        """The engine's `say` (and a script's stdout): `== app` headings,
+        everything else a step."""
+        text = plain(text).rstrip()
         if text.startswith("== "):
             self.add("head", text[3:])
         elif text.strip():
             self.add("info", text.strip())
+
+    @property
+    def elapsed(self) -> float:
+        """Seconds the run took, or has taken so far."""
+        return (self.finished or time.time()) - self.started
+
+    @property
+    def reason(self) -> str:
+        """Why a failed run stopped: its last red line, without the "stopped: " it
+        was recorded with. "" for a run that did not fail."""
+        if self.status != "failed":
+            return ""
+        last = next((ln.text for ln in reversed(self.lines) if ln.level == "fail"), "")
+        for prefix in ("stopped: ", "crashed: "):
+            if last.startswith(prefix):
+                return last[len(prefix):]
+        return last
 
 
 RESTART_LINE = ("stack ui stopped while this run was going. Nothing is lost that a second press "
@@ -283,7 +329,7 @@ class Runner:
             return None
         head = records[0]
         run = Run(id=int(head["id"]), profile=head["profile"], kind=head["kind"], what=head.get("what", ""),
-                  started=float(head.get("started", 0)))
+                  started=float(head.get("started", 0)), apps=list(head.get("apps") or []))
         ended = None
         for rec in records[1:]:
             if "level" in rec:
@@ -302,7 +348,8 @@ class Runner:
         if self.store is None:
             return
         path = self.store / f"{run.id}.jsonl"
-        head = {"id": run.id, "profile": run.profile, "kind": run.kind, "what": run.what, "started": run.started}
+        head = {"id": run.id, "profile": run.profile, "kind": run.kind, "what": run.what, "started": run.started,
+                "apps": run.apps}
         path.write_text(json.dumps(head) + "\n")
         path.chmod(0o600)
 
@@ -314,11 +361,14 @@ class Runner:
     def active(self) -> Run | None:
         return next((r for r in self.runs.values() if r.finished is None), None)
 
-    def start(self, profile: str, kind: str, what: str, work: Callable[[Run], None]) -> Run | None:
-        """The new run, or None when one is already going."""
+    def start(self, profile: str, kind: str, what: str, work: Callable[[Run], None],
+              apps: list[str] | None = None) -> Run | None:
+        """The new run, or None when one is already going. `apps` are the stack
+        file's app names, kept with the run so its page can name them."""
         if not self._busy.acquire(blocking=False):
             return None
-        run = Run(id=(max(self.runs) + 1 if self.runs else 1), profile=profile, kind=kind, what=what)
+        run = Run(id=(max(self.runs) + 1 if self.runs else 1), profile=profile, kind=kind, what=what,
+                  apps=list(apps or []))
         self.runs[run.id] = run
         self._keep(run)
 

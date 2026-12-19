@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% block title %}stack · run #{{ run.id }}{% endblock %}
+{% set words = run_words(run) %}
+{% block title %}stack · {{ words.title }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Run #{{ run.id }}{% if env %} <span class="env">{{ env }}</span>{% endif %}</h1>
+  <h1 id="run-title">{{ words.title }}{% if env %} <span class="env">{{ env }}</span>{% endif %}</h1>
   <div class="status-strip">
-    <div><span class="k">Profile</span><span class="v"><a href="/p/{{ run.profile }}">{{ run.profile }}</a></span></div>
-    <div><span class="k">What</span><span class="v">{{ run.kind }} · {{ run.what }}</span></div>
+    <div><span class="k">Install</span><span class="v"><a href="/p/{{ run.profile }}">{{ run.profile }}</a></span></div>
+    <div><span class="k">Run</span><span class="v">#{{ run.id }} <span class="muted">· {{ what_words(run) }}</span></span></div>
     <div><span class="k">Status</span><span class="v"><span id="run-status" class="badge b-{{ run.status }}">{{ run | said }}</span></span></div>
   </div>
 </div>
@@ -15,7 +16,7 @@
    under stack ui and sends the browser there; the command is the same by hand. #}
 <section class="stage rail-ok" id="doors">
   <div class="stage-head"><div class="stage-meta"><h2 class="stage-title">Open</h2>
-    <p class="stage-purpose">Reached through a port-forward on this machine; nothing is exposed.</p></div></div>
+    <p class="stage-purpose">Reached through a port-forward on this machine, kept open while this page's server runs; nothing is exposed.</p></div></div>
   <div class="stage-body">
   {% for d in run.doors %}
   <div class="card door-card">

@@ -1,16 +1,14 @@
-{# The run's lines. While it runs, the block polls itself and swaps whole; a
-   finished block carries no trigger, so polling stops with it. The header's
-   badge rides along out of band, so it clears when the run does. #}
+{# The run, outcome first. While it runs the block polls itself and swaps whole;
+   a finished block carries no trigger, so polling stops with it. The header's
+   badge and title ride along out of band, so they settle when the run does.
+   What the tools said, line by line, is below, folded: open while the run goes
+   and when it stopped (the reason is in there), closed when it is done. #}
+{% set words = run_words(run) %}
 {% if oob %}<span id="going" hx-swap-oob="true">{% if runner.active() %}<span class="badge b-running">run #{{ runner.active().id }} going</span>{% endif %}</span>
-<span id="run-status" class="badge b-{{ run.status }}" hx-swap-oob="true">{{ run | said }}</span>{% endif %}
-<section id="lines" class="stage rail-{{ 'main' if run.finished is none else ('ok' if run.status == 'done' else 'fail') }}"
+<span id="run-status" class="badge b-{{ run.status }}" hx-swap-oob="true">{{ run | said }}</span>
+<h1 id="run-title" hx-swap-oob="true">{{ words.title }}{% if env %} <span class="env">{{ env }}</span>{% endif %}</h1>{% endif %}
+<section id="lines" class="stage rail-{{ words.level }}"
      {% if run.finished is none %}hx-get="/runs/{{ run.id }}/lines" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  <div class="stage-head">
-    <div class="stage-meta">
-      <h2 class="stage-title">Lines <span class="badge b-{{ run.status }}">{{ run.status }}</span>
-        {% if run.finished is none %}<span class="muted" style="font-weight:400;font-size:13px">{{ run.lines | length }} so far</span>{% endif %}</h2>
-    </div>
-  </div>
   <div class="stage-body">
   {% if run.paused %}
   {# Criterion 5: a file the stack file names is not there. The card names the path and
@@ -22,22 +20,27 @@
     <form method="post" action="/runs/{{ run.id }}/resume"><button type="submit">Done, it is there</button></form>
   </div>
   {% endif %}
-  {# A finished check: its verdict and the next press first, in its colour; the
-     rows that led to it below. A person skims for the one big thing, and the
-     verdict was the nineteenth line in the same type as the rest (2026-12-16). #}
-  {% set verdict = run.lines[-1] if run.kind == "check" and run.finished is not none and run.lines else none %}
-  {% if verdict %}
-  <div class="verdict {{ verdict.level }}"><span>{{ verdict.text }}</span>
-    <form method="get" action="/p/{{ run.profile }}" class="inline"><button type="submit">Back to {{ run.profile }}</button></form></div>
-  {% endif %}
-  {% for l in (run.lines[:-1] if verdict else run.lines) %}
-  <div class="line {{ l.level }}"><span class="text">{{ l.text }}</span></div>
+  {% if run.finished is none %}
+  {# Going: how long so far and what it waits on right now. A quiet run is not a stuck one. #}
+  <div class="going">
+    <span class="badge b-running">running</span>
+    <span class="muted">for {{ duration_words(run.elapsed) }}{% if run.now %} · {{ run.now }}{% else %} · {{ run.lines[-1].text if run.lines else "opening the hands on the install…" }}{% endif %}</span>
+  </div>
   {% else %}
-  <p class="muted" style="margin:0">opening the hands on the install…</p>
-  {% endfor %}
-  {# What the run waits on right now, with how long: a quiet run is not a stuck one. #}
-  {% if run.finished is none and run.now %}
-  <div class="line now"><span class="badge b-running">now</span><span class="text muted">{{ run.now }}</span></div>
+  <div class="verdict {{ words.level }}">
+    <div class="outcome"><span>{{ words.outcome }}</span>{% if words.next_text %} <span class="next">{{ words.next_text }}</span>{% endif %}</div>
+    {% if words.next_href %}<form method="get" action="{{ words.next_href }}" class="inline"><button type="submit">{{ words.next_label }}</button></form>{% endif %}
+  </div>
   {% endif %}
+  {# a finished check's last line is its verdict, said above already #}
+  {% set rows = run.lines[:-1] if (run.kind == "check" and run.finished is not none and run.lines) else run.lines %}
+  <details class="lines"{% if words.lines_open %} open{% endif %}>
+    <summary>What the tools said <span class="muted">· {{ rows | length }} line{{ '' if rows | length == 1 else 's' }}</span></summary>
+    {% for l in rows %}
+    <div class="line {{ l.level }}"><span class="text">{{ l.text }}</span></div>
+    {% else %}
+    <p class="muted" style="margin:0">nothing yet</p>
+    {% endfor %}
+  </details>
   </div>
 </section>

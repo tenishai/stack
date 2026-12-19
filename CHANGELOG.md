@@ -8,6 +8,18 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **The run page leads with the outcome.** Its title says what the run is in words
+  ("Installing Gojira", "Every app is installed", "Installing kobo stopped"); a finished
+  run opens with one sentence (how long it took and, when it stopped, why) and the one
+  thing to press next (Install the apps, Back to the install); a run that is going says
+  how long so far and what it waits on. The tools' lines sit under a fold: open while the
+  run goes and when it stopped, closed when it is done. Colour codes a tool wrote for a
+  terminal are stripped where a line is recorded, so "[1m" and "[0m" no longer dress
+  every terraform line.
+- **Open stays open.** The port-forward behind the Open button is started again when it
+  drops (a pod restart under it), as long as it lives a while between drops; one that
+  dies at once three times is given up and the page says so. A room that was open no
+  longer answers "NetworkError" on the next click.
 - **The run can end with an agent to talk to.** `agents:` on the room names agents
   the run asks the room to make once it is up, through the room's own Create from
   inside its pod, the way a person would; the run shows each step the room reports

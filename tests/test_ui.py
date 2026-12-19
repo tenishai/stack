@@ -123,11 +123,11 @@ def test_the_run_page_says_what_the_run_is_waiting_on_while_it_waits(tmp_path):
     while runner.runs[1].now == "" and time.monotonic() < deadline:
         time.sleep(0.02)
     page = site.get("/runs/1/lines").text
-    assert "the deploy run on GitHub is queued" in page and "for 3 min 2 s" in page and 'class="line now"' in page
+    assert "the deploy run on GitHub is queued" in page and "for 3 min 2 s" in page and 'class="going"' in page
     gate.set()
     _wait(runner.runs[1])
     page = site.get("/runs/1/lines").text
-    assert 'class="line now"' not in page and "deploy run on GitHub" not in page
+    assert 'class="going"' not in page and "deploy run on GitHub" not in page
 
 
 def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
