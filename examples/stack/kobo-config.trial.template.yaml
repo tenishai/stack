@@ -24,9 +24,12 @@ models:                              # the Gemini models Vertex serves today; th
 # No skills repo: skills reach the room through its bucket alone. "external" tells
 # kobo's bootstrap that nothing of its own publishes there.
 skills_publish_external: true
-# Where the room publishes each agent's files, beside the images Gojira copies
-# (the install's registry); the room's identity holds roles/artifactregistry.writer
-# on it (stack-trial.yaml). Agents go to Gojira from here (tenishai/kobo#676).
+# How an agent reaches a cluster. "gojira" (kobo 0.3.109 and later): the room
+# composes the agent's files, publishes them to bundle_registry, beside the images
+# Gojira copies (the install's registry), and sends Gojira the agent's contract;
+# no repository per agent. The room's identity holds roles/artifactregistry.writer
+# on the registry (stack-trial.yaml).
+delivery_backend: gojira
 bundle_registry: "{region}-docker.pkg.dev/{project}/apps/bundles"
 skills_bucket: "{project}-kobo-skills"        # bucket names are global: yours must be unused
 personas_bucket: "{project}-kobo-personas"

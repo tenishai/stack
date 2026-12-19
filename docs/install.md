@@ -186,12 +186,14 @@ Gojira deploys it, and it answers in the room's chat. That is the acceptance.
   Its bootstrap makes the two buckets and seeds the personas, and skips the
   GitHub steps (`github_org: ""`; tenishai/kobo#656, in the kobo release after 0.3.104).
 
-What it does not do yet: make agents. The room delivers an agent through a
-GitHub repository today; handing the agent to Gojira directly is
-[tenishai/kobo#676](https://github.com/tenishai/kobo/pull/676), and the trial file
-already carries the room's settings for it (the registry its agents' files go to)
-and, as a comment, the sample agent the run will ask for once a kobo release has
-it. To go on to the full shape, add a second profile with your organization.
+- The room makes agents with no repository: it composes each agent's files,
+  publishes them to a registry in your project and hands Gojira the agent's
+  contract (`delivery_backend: gojira`; kobo 0.3.109 and later). The run asks
+  the room for the sample agent `onigiri` once the room is up (`agents:` in the
+  trial file) and ends when it answers, so the room opens with someone to talk
+  to. Create in the room makes the next one the same way.
+
+To go on to the full shape, add a second profile with your organization.
 
 ## Who may reach the room
 

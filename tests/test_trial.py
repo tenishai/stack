@@ -47,13 +47,14 @@ def test_the_trial_room_config_names_no_github():
     stack = Stack.load(TRIAL, THREE)
     kobo = next(a for a in stack.apps if a.name == "kobo")
     assert set(kobo.secrets) == {"kobo-config", "kobo-cabal"}     # no kobo-github: no App key to mount
-    # and the contract mounts none: kobo's own gojira.yaml requires the key file,
-    # and a pod with a required mount on a missing Secret never starts (trial run 1)
-    assert [m["name"] for m in kobo.contract["secret_mounts"]] == ["kobo-config"]
+    # and the contract leaves kobo's own mounts alone: since kobo 0.3.109 its key
+    # mount is optional (tenishai/kobo#671), so a pod with no Secret still starts
+    assert "secret_mounts" not in kobo.contract
     upstream = {"secret_mounts": [{"name": "kobo-config", "path": "/config/config.yaml", "key": "config.yaml"},
-                                  {"name": "kobo-github", "path": "/secrets/github/private-key.pem", "key": "private-key.pem"}]}
+                                  {"name": "kobo-github", "path": "/secrets/github/private-key.pem",
+                                   "key": "private-key.pem", "optional": True}]}
     merge_contract(upstream, kobo.contract)
-    assert [m["name"] for m in upstream["secret_mounts"]] == ["kobo-config"]   # a list replaces, so the key mount goes
+    assert [m.get("optional") for m in upstream["secret_mounts"]] == [None, True]   # kobo's list stands
     src = kobo.secrets["kobo-config"]["config.yaml"]
     text = (TRIAL.parent / src.arg).read_text()
     assert site.tokens_in(text) <= {"project", "region", "cluster", "operator", "gojira_token"}

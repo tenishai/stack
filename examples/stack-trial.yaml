@@ -86,13 +86,8 @@ apps:
     releases: ghcr.io/tenishai/kobo
     cluster_objects: [k8s/cluster/rbac.yaml]     # the ClusterRole kobo-room, which Gojira binds via cluster_roles
     contract:
-      # kobo's own contract mounts its GitHub App key as a required file; with
-      # no App there is no Secret, and the pod waits forever on the mount (the
-      # first trial run, 2026-12-16). A list here replaces the upstream's, so
-      # the room mounts its config alone. Goes once kobo marks the key
-      # `optional: true` in its gojira.yaml.
-      secret_mounts:
-        - { name: kobo-config, path: /config/config.yaml, key: config.yaml }
+      # kobo's own contract (kobo 0.3.109 and later) marks its GitHub App key mount
+      # optional, so a room with no App starts without it; nothing to override here.
       # The room makes agents: it creates their service accounts and grants them
       # roles, pushes their images, deploys through Gojira and keeps catalogs in
       # buckets. Each role must be on the install's GOJIRA_GRANTABLE_ROLES
@@ -122,8 +117,8 @@ apps:
     # proxy in this shape; see Gojira's install guide for a front door with IAP.
     door: 8090:80
     # The sample agent, made through the room's own Create once it is up, so the
-    # install ends with someone to talk to. The room hands it to Gojira itself; that
-    # needs a kobo release carrying tenishai/kobo#676, so this stays a comment until
-    # then. The room's settings above already publish the files and ask Gojira.
-    # agents:
-    #   - { name: onigiri, persona: helpful-generalist }
+    # install ends with someone to talk to. The room composes it, publishes its files
+    # to bundle_registry and hands it to Gojira itself (delivery_backend: gojira in
+    # the template; kobo 0.3.109 and later). Add more here, or make them in the room.
+    agents:
+      - { name: onigiri, persona: helpful-generalist }
