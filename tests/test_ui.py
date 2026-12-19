@@ -170,8 +170,14 @@ def test_check_renders_the_preflight_rows(site):
     assert 'class="line ok"' in page and "logged in as tester" in page
     assert 'class="line fail"' in page and "no SSO grant for acme" in page
     profile_page = site.get("/p/dogfood").text
-    assert "1 missing, 0 to look at" in profile_page and "rail-fail" in profile_page   # the stage wears the result
-    assert '<div class="line head"><span class="text">gh</span>' in page   # rows grouped under their section
+    assert "things missing" in profile_page and "rail-fail" in profile_page   # the stage wears the result
+    verdict = "1 thing is missing (in red above). Fix it, then run the check again."
+    assert verdict in page                                            # the verdict names the next step
+    assert page.index('class="verdict fail"') < page.index("logged in as tester")   # above the rows, in its colour
+    assert page.count(verdict) == 1                                   # said once, not again as the last row
+    assert 'id="run-status" class="badge b-done">things missing</span>' in page   # the status says what it found
+    assert '<div class="line head"><span class="text">GitHub</span>' in page   # rows grouped under their section
+    assert "Back to dogfood</button>" in page
 
 
 def test_one_run_at_a_time(tmp_path):

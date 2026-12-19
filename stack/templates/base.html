@@ -24,6 +24,7 @@
            color:var(--fg); background:var(--bg); }
     a { color:var(--accent); }
     .muted { color:var(--muted); } .err { color:var(--fail); font-size:13px; }
+    .state { font-weight:600; font-size:13px; }  /* the install's state in a word: expected, not an error */
     .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; }
     h1 { font-size:24px; margin:0 0 14px; } h2 { font-size:16px; margin:24px 0 10px; }
 
@@ -70,6 +71,11 @@
     /* ---------- badges ---------- */
     .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
     .b-ok,.b-done { background:var(--ok-soft); color:var(--ok); }
+    /* a finished check's verdict: the one thing a person skims for, above the rows */
+    .verdict { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+               padding:14px 16px; border-radius:10px; margin:0 0 14px; font-size:16px; font-weight:600; line-height:1.4; }
+    .verdict.ok { background:var(--ok-soft); color:var(--ok); } .verdict.warn { background:var(--warn-soft); color:var(--warn); }
+    .verdict.fail { background:var(--fail-soft); color:var(--fail); }
     .b-running,.b-info { background:var(--accent-soft); color:#3a3aa8; }
     .b-warn { background:var(--warn-soft); color:var(--warn); }
     .b-fail,.b-failed { background:var(--fail-soft); color:var(--fail); }

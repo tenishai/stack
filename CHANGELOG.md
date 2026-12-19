@@ -26,6 +26,17 @@ releases yet; everything is under Unreleased.
   (`examples/stack/litellm-config.yaml`, mounted over the image's), so a model
   change is an edit here, not a release of the proxy image.
 
+- **The check says what to do next.** Its last line is a verdict and the next
+  press ("Nothing is missing. Gojira isn't installed yet, so the apps can't be
+  checked until it is. Next: go back to trial1 and press Install Gojira"; "N
+  things are missing (in red above). Fix them, then run the check again"), a
+  finished check offers "Back to <name>", and when Gojira isn't there the check
+  says so once instead of once per app. Rows sit under On this machine, GitHub,
+  The cluster and one heading per app, where "tools" appeared three times. On
+  the install's page a clean check turns the Check stage green, "no cluster
+  yet" is no longer red (it is the expected state), and Install Gojira is the
+  plain button once a check has passed. Found on the first trial run
+  (2026-12-16): the page listed facts and left the verdict to the reader.
 - **Trying it without GitHub is the default, and can be chosen.** Gojira
   installs without a GitHub App (v1.9.0) and kobo starts a room with no GitHub
   organization (v0.3.106), so the add form no longer greys the choice out.
