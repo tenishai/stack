@@ -1,10 +1,8 @@
 # stack
 
-Install the tenish stack on Google Cloud: from an empty project, through
-[Gojira](https://github.com/tenishai/gojira), to a room that makes agents (a
-room is one kobo install, set up for one organisation). One page, one file,
-and the merges stay with a person.
+## What is it? 
 
+A UI application letting you install the tenish stack on Google Cloud: from an empty project.
 ## Quickstart
 
 ```bash
@@ -13,15 +11,14 @@ uv venv .venv && uv sync --locked --extra ui
 .venv/bin/stack ui          # localhost:8097
 ```
 
-The page asks for a profile (a name, with or without GitHub, and a cluster to
-install onto or a new one; the rest is prefilled), then four things: your GitHub
-organization, your GCP project, a region, a cluster name (three without GitHub:
-no organization, no App, no repository; the room comes up, agents need GitHub
-for now). From there it is buttons, in order: the
-GitHub App (the one pause only you can take), **Install Gojira** (terraform makes
-the cluster, about sixteen minutes), **Install** for the apps, **Open** for the
-room. [docs/install.md](docs/install.md) is that path step by step, with what
-each step needs from you and what it leaves behind. Read it before you press.
+There are 2 steps to installing the kobo stack on a gcloud cluster. 
+
+Step 1. Install Gojira (You'll see a button) which is the cicd fella that the kobo stack uses. This bit
+also makes service accounts and other things for you, so it'll take a bit. 
+Step 2. Install the base apps. As of now there are 4 apps that work together to provide
+the ecosystem that kobo and the agents use. 
+
+Now, here's some LLM generated stuff for your model to read:
 
 Before you start you need: a throwaway GCP project with billing and Owner on it;
 a GitHub organization you administer; `gcloud`, `kubectl`, `gh`, `terraform`,
