@@ -199,13 +199,14 @@ To go on to the full shape, add a second profile with your organization.
 
 Nobody but you, in this shape. The room has no public address and no sign-in:
 the Open button's port-forward is the only way in, and only someone who can run
-kubectl against your cluster can open it. Whoever does is treated as an
-operator. The template says this open room is on purpose
-(`allow_unauthenticated: true`; without it kobo refuses to boot a room with no
-sign-in), and the page says the same in words under kobo's row. The Google
-account you installed as is written in as the room's first operator; it means
-nothing while the room is open and becomes the one who may administer it the
-day it signs people in.
+kubectl against your cluster can open it. The template says this open room is on
+purpose (`allow_unauthenticated: true`; without it kobo refuses to boot a room
+with no sign-in), and the page says the same in words under kobo's row. An open
+room cannot tell callers apart, so the template names the Google account you
+installed as the room's one person (`home_person`): every request is yours, you
+see the Admin section, and agents are made by you rather than by "Unknown". The
+same account is written in as the room's first operator, for the day it signs
+people in.
 
 Give the room a sign-in before you give it a public address. kobo signs people in
 itself with an OpenID provider (`sign_in:` in its config; kobo's

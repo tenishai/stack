@@ -21,6 +21,12 @@ releases yet; everything is under Unreleased.
 
 ### Changed
 
+- **The trial room belongs to the person who installed it.** A room with no sign-in
+  cannot tell callers apart, so every caller was nobody: no Admin section, agents made
+  by "Unknown" (seen on the first trial run with kobo 0.3.109). The trial template now
+  names the install's Google account as the room's `home_person` and turns the Admin
+  section on (`admin_panel: true`), both kobo 0.3.108 and later.
+
 - **Both files run on the Gemini models Vertex serves today.** The 2.5 family is
   retired (a regional call 404s), so the room, the switchboard's personas and the
   model proxy name `gemini-3.8-flash` and `gemini-3.1-pro-preview`, served from the

@@ -55,8 +55,16 @@ ui_dist: /srv/ui
 # or `iap_audience` behind an identity proxy, and drop allow_unauthenticated.
 iap_audience: ""
 allow_unauthenticated: true
-# Who may administer the room once it signs people in: the Google account the
-# install ran as, filled from the profile. Dormant while the room is open (every
-# caller is an operator then); kobo logs an ERROR at boot for a signed-in room
-# with no operator, so the first one is seeded now. Add people here.
+# Whose room this is while it has no sign-in: the Google account the install ran
+# as, filled from the profile. kobo cannot tell callers apart in an open room, so
+# without this line every caller is nobody: no Admin section, agents made by
+# "Unknown". With it, every request is this person's and they run the room
+# (kobo 0.3.108 and later; ignored once a sign-in is on).
+home_person: "{operator}"
+# The Admin section (people, skills, integrations, update every agent). kobo keeps
+# it off unless asked; the home person above is the one who sees it.
+admin_panel: true
+# Who may administer the room once it signs people in: the same account. kobo
+# logs an ERROR at boot for a signed-in room with no operator, so the first one
+# is seeded now. Add people here.
 operators: ["{operator}"]

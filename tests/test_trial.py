@@ -68,6 +68,9 @@ def test_the_trial_room_config_names_no_github():
     assert doc["skills_bucket"] and doc["personas_bucket"]   # no org to default them from
     assert doc["skills_publish_external"] is True       # kobo's bootstrap makes no skills repo
     assert doc["allow_unauthenticated"] is True and doc["operators"] == ["me@example.com"]
+    # an open room cannot tell callers apart: without a home person every caller is
+    # nobody (no Admin section, agents made by "Unknown"; trial run 3, kobo 0.3.109)
+    assert doc["home_person"] == "me@example.com" and doc["admin_panel"] is True
 
 
 def test_github_false_refuses_an_app_that_needs_github():
