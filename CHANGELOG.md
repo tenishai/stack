@@ -8,6 +8,13 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **Remove's verdict is the sweep.** On the first real press the project ended empty, but
+  Gojira's uninstall had exited 1 over four image deletions the registry refused for a few
+  seconds and its own purge then finished, and the page said the install was not removed.
+  The run now runs the script's `--check` whatever its exit code: nothing left means
+  removed, with an amber line counting the failures a later step finished; anything left
+  is the reason the run stopped, by name.
+
 - **terraform's state lives with the install, not with the fetched release.** The first
   real Remove press stopped before it began: the cached release's `terraform/` still held
   the state of a cluster deleted by hand, so a new cluster of another name read as

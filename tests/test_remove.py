@@ -94,8 +94,10 @@ def _fake_uninstall(d: Path, *, rc: int = 0) -> None:
         "#!/usr/bin/env bash\n"
         "if [ -n \"${GOJIRA_ENV:-}\" ]; then set -a; source \"$GOJIRA_ENV\" 2>/dev/null || true; set +a; fi\n"
         "echo \"uninstall: args=$* PROJECT=$PROJECT TF_DIR=$TF_DIR\"\n"
-        "case \" $* \" in *--check*) echo '  kept  identity pool gojira'; exit 0;; esac\n"
+        "case \" $* \" in *--check*) echo '  kept  identity pool gojira'; "
+        "[ -f \"$TF_DIR/left\" ] && cat \"$TF_DIR/left\"; exit 0;; esac\n"
         "printf '\\033[1m== 1/6 connected apps\\033[0m\\n'; echo 'removing kobo'\n"
+        f"[ {rc} != 0 ] && echo '  FAILED: gcloud artifacts docker images delete x failed: manifest is referenced by parent manifests'\n"
         f"exit {rc}\n")
 
 
@@ -165,15 +167,31 @@ def test_remove_deletes_what_the_stack_knows_then_runs_gojiras_uninstall_then_ch
     assert "<h1 id=\"run-title\">t is removed" in page and 'class="details lines"' not in page
 
 
-def test_a_failed_uninstall_is_a_stop_that_points_at_its_last_red_line(tmp_path, monkeypatch):
+def test_the_sweep_is_the_verdict_even_when_the_script_exited_one(tmp_path, monkeypatch):
+    """Shaz's press (2026-12-20): four image teardowns were refused by the registry,
+    the purge deleted them minutes later, the sweep found nothing, and the script
+    still exited 1, so the page said "stopped" over an empty project."""
     site = _site(tmp_path, monkeypatch, rc=1)
     site.post("/p/t/remove", data={"confirm": "c"}, follow_redirects=False)
     run = site.runner.runs[1]
     _wait(run)
+    assert run.status == "done", [ln.text for ln in run.lines]
+    assert any("args=--check" in ln.text for ln in run.lines)        # the sweep ran regardless
+    warn = [ln.text for ln in run.lines if ln.level == "warn"]
+    assert warn == ["Gojira's uninstall reported 1 failure on the way (its FAILED lines above) that a later step "
+                    "finished; the sweep finds nothing left"]
+    assert run_words(run).outcome.endswith("p holds nothing of this install.")
+
+
+def test_what_the_sweep_finds_left_is_the_reason_the_run_stopped(tmp_path, monkeypatch):
+    site = _site(tmp_path, monkeypatch, rc=1)
+    (site.env.parent / "terraform").mkdir(exist_ok=True)
+    (site.env.parent / "terraform" / "left").write_text("  left  cluster c\n  left  image repo apps\n")
+    site.post("/p/t/remove", data={"confirm": "c"}, follow_redirects=False)
+    run = site.runner.runs[1]
+    _wait(run)
     assert run.status == "failed"
-    w = run_words(run)
-    assert w.title == "Removing t stopped" and "Gojira's uninstall exited 1" in w.outcome
-    assert not any("args=--check" in ln.text for ln in run.lines)   # no verdict on a run that stopped
+    assert run_words(run).outcome.endswith("2 things of the install still in p: cluster c; image repo apps")
 
 
 def test_without_the_releases_state_the_run_says_the_cluster_may_be_left(tmp_path, monkeypatch):
