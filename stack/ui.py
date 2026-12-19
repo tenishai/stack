@@ -1401,11 +1401,23 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 run.add("warn", f"no terraform state on this machine names {cluster} in {project} (made elsewhere, or by "
                                 f"hand); Gojira's uninstall runs from {checkout} and the cluster may be left for you to delete")
             run.add("head", f"Gojira's uninstall, from {checkout}")
+            before = len(run.lines)
             rc = _run_script(checkout, "uninstall.sh", ["--purge", "--yes"], target_env, run)
-            if rc != 0:
-                raise ToolError(f"Gojira's uninstall exited {rc}; its last red line says what is left")
+            failed_steps = sum(1 for ln in run.lines[before:] if ln.text.startswith("FAILED:"))
+            # The sweep is the verdict, whatever the script's exit code: an empty
+            # project is a removed install even when a step on the way reported a
+            # failure a later step finished (the registry refusing an image's
+            # manifests for a few seconds, deleted by the purge; trial, 2026-12-20).
             run.add("head", f"what is left in {project}")
+            since = len(run.lines)
             _run_script(checkout, "uninstall.sh", ["--check"], target_env, run)
+            still = [ln.text for ln in run.lines[since:] if ln.text.startswith(("left ", "found "))]
+            if still:
+                raise ToolError(f"{len(still)} thing{'s' if len(still) > 1 else ''} of the install still in {project}: "
+                                + "; ".join(t.split(None, 1)[1] for t in still))
+            if rc != 0 or failed_steps:
+                run.add("warn", f"Gojira's uninstall reported {failed_steps or 'a'} failure{'s' if failed_steps != 1 else ''} "
+                                f"on the way (its FAILED lines above) that a later step finished; the sweep finds nothing left")
 
         return _started(request, runner.start(name, "remove", project, work))
 
