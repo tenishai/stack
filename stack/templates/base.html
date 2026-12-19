@@ -120,9 +120,24 @@
     .line.head { font-weight:700; margin-top:8px; }
     .line.ok { color:var(--ok); } .line.warn { color:var(--warn); } .line.fail { color:var(--fail); font-weight:600; }
 
+    /* ---------- a stage that is done: one line, quiet actions ---------- */
+    .stage.is-done .stage-head { border-bottom:none; }
+    .stage.is-done .stage-body.thin { padding:0 18px 12px; font-size:13px; }
+    .stage.is-done .stage-body.flush { border-top:1px solid color-mix(in srgb, var(--rail) 35%, transparent); }
+    details.again { padding:10px 18px 16px; border-top:1px solid var(--line); }
+    details.again > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--muted); }
+    details.again form { margin-top:10px; }
+    /* an app's state, read from the cluster into its row */
+    col.c-state { width:22%; }
+    .state-word { font-weight:600; font-size:13px; }
+    .state-word.ok { color:var(--ok); } .state-word.warn { color:var(--warn); } .state-word.fail { color:var(--fail); }
+    .state-word.main { color:#3a3aa8; } .state-word.idle { color:var(--muted); font-weight:500; }
+    .state-version { display:block; font-size:12px; } .state-detail { display:block; font-size:12px; }
+    td.state-cell form { margin-top:6px; }
+
     /* ---------- apps table ---------- */
     .table-wrap { overflow-x:auto; }
-    col.c-app { width:16%; } col.c-repo { width:30%; } col.c-image { width:22%; } col.c-rel { width:32%; }
+    col.c-app { width:16%; } col.c-repo { width:30%; } col.c-rel { width:32%; }
     td.app { font-weight:600; }
     td.app .badge { margin-left:6px; }
     td.repo .src { display:block; color:var(--muted); font-size:12px; }

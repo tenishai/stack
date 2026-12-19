@@ -181,7 +181,7 @@ def test_page_hides_install_gojira_when_installed(tmp_path):
     assert "v1.3.1" in page
     assert "is on this cluster" in page
     # and it still offers the re-run button, labelled for what it does
-    assert "Run install.sh again" in page
+    assert "Reinstall with changed settings" in page
     assert "no Gojira on this cluster yet" not in page
 
 

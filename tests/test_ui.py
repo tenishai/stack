@@ -67,7 +67,9 @@ def test_a_profile_shows_its_stack_file_and_stores_only_paths(site):
     for word in ("litellm", "cabal", "liminal", "kobo", "gke_shaz-learning_us-central1_gojira-sandbox",
                  "tenishai/kobo", "Not checked since stack ui started"):
         assert word in page
-    assert page.index("Run check") < page.index("Releases") < page.index("Install all 4</button>")   # the page's order
+    # the page's order; this fixture's cluster cannot be read, so Install is not offered (it would go into a cluster the page cannot see)
+    assert page.index("Run check") < page.index("Install the apps") < page.index("Releases") and "Install all 4" not in page
+    assert "the apps are not offered" in page
     assert 'class="env-dev"' in page and 'rail-idle' in page and "not checked" in page
     saved = site.profiles_path.read_text()
     assert f"kubeconfig: {KUBE}" in saved and "me@example.com" in saved
@@ -158,7 +160,7 @@ def test_a_run_gets_the_profiles_target_and_shows_its_lines_and_its_stop(site):
     assert 'id="going" hx-swap-oob="true"></span>' in lines      # the header badge clears with the run
     assert site.get("/runs/2").text.count('id="going"') == 1       # the full page carries it once
     assert 'class="env">dev</span>' in site.get("/runs/2").text and "rail-ok" in site.get("/runs/2").text
-    assert "#2" in site.get("/p/dogfood").text and "install · kobo" in site.get("/p/dogfood").text
+    assert "#2" in site.get("/p/dogfood").text and "kobo installed" in site.get("/p/dogfood").text   # history, in the run's words
 
 
 def test_check_renders_the_preflight_rows(site):
@@ -253,7 +255,7 @@ def test_pick_a_release_asks_gojira_and_leaves_the_stack_file_alone(tmp_path):
     site.post("/profiles", data={"name": "t", "stack_file": str(stack_file)})
     page = site.get("/p/t").text
     assert 'hx-get="/p/t/tags/kobo"' in page and 'hx-get="/p/t/tags/litellm"' in page
-    assert "the deploy repo pins" in page                                 # the image column: no version in the file
+    assert "can't read the cluster" in page                             # what it runs comes from the cluster; this fixture has none
     frag = site.get("/p/t/tags/kobo").text
     assert "kobo-data</span> is backed up" in frag                    # the gate names the PVC
     assert '<option value="" selected>pick a release</option>' in frag   # nothing preselected: the pick is the decision

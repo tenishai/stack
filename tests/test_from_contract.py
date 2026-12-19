@@ -150,5 +150,5 @@ def test_the_page_says_the_pin_is_gojiras_and_no_repo_is_made():
     values = (root / "_values_card.html").read_text()
     profile = (root / "profile.html").read_text()
     assert "one deploy repo per app" not in values
-    assert "Gojira holds the pin" in profile and "the PRs a run opens" not in profile
+    assert "no repository" in profile and "Gojira holds the pin" not in profile and "the PRs a run opens" not in profile
     assert "clones them, pushes setup branches" not in profile

@@ -434,6 +434,38 @@ class HeldForward:
                 pass
 
 
+@dataclass
+class AppState:
+    """What one app is doing on the cluster, in a word, for its row on the page."""
+    word: str                  # not installed | starting | running | not all up | can't read the cluster
+    level: str                 # idle | main | ok | warn | fail
+    version: str = ""          # the tag it runs, or the start of its digest
+    detail: str = ""           # "0/1 ready" and the like
+    open: bool = False         # the Open button: it answers and the file gives it a door
+
+
+def app_state(kc: Any, app: Any) -> AppState:
+    """Read `app`'s namespace: no namespace is "not installed"; pods counted
+    ready are "running" (or "starting" / "not all up"); the deployment's image
+    says the version. A cluster that cannot be read says so, never a traceback."""
+    try:
+        if not kc.namespace_exists(app.namespace):
+            return AppState("not installed", "idle")
+        ready, total = kc.pods_ready(app.namespace)
+        image = kc.deployed_image(app.namespace, app.name) or ""
+    except ToolError as exc:
+        return AppState("can't read the cluster", "fail", detail=str(exc)[:120])
+    tag, digest = image_parts(image) if image else ("", "")
+    version = tag or (digest[:19] + "…" if digest else "")
+    if not total:
+        return AppState("starting", "main", version, "no pods yet")
+    if ready == total:
+        return AppState("running", "ok", version, f"{ready}/{total} ready", open=bool(app.door))
+    if ready == 0:
+        return AppState("starting", "main", version, f"{ready}/{total} ready")
+    return AppState("not all up", "warn", version, f"{ready}/{total} ready")
+
+
 def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:
     """True once something accepts a connection on localhost:port, polled for
     `seconds`: a port-forward takes a moment to bind. Stops early when `proc`
@@ -674,6 +706,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         gojira_state = "unknown"   # installed | namespace-only | empty | unknown
         gojira_version = ""
         gojira_note = ""
+        namespaces: list[str] | None = None     # the cluster's namespaces, read once: which apps are there
         ns = stack.gojira.namespace if stack is not None else "gojira"
         if stack is not None:
             try:
@@ -682,7 +715,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 # there yet, a dead server) answers "no" to a namespace probe just
                 # as an empty cluster does, and the stranger saw "no Gojira on this
                 # cluster yet" for a cluster that did not exist
-                if kc.namespaces() is None:
+                namespaces = kc.namespaces()
+                if namespaces is None:
                     raise ToolError("the cluster cannot be read")
                 if kc.namespace_exists(ns):
                     ready, total = kc.pods_ready(ns)
@@ -783,9 +817,33 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     sign_in[c.what.split(":")[0]] = (word, c)
             except Exception:
                 sign_in = {}
+        # Where the person is (the page's one coloured button goes there):
+        #   gojira  — Gojira is not on the cluster yet
+        #   apps    — it is; not every app in the file is (its namespace is not there)
+        #   done    — every app is: the stage collapses, Install folds under "Install again"
+        # An app's namespace comes from the first press that touches it, so "in the
+        # list" is the cheap, already-read answer to "installed"; what it is doing
+        # now is read per row after the page (`/state/`).
+        # True / False, or None when the cluster could not be read (then nothing is
+        # claimed either way: the pickers stay, the state cell says so)
+        installed: dict[str, bool | None] = {
+            a.name: (None if namespaces is None else a.namespace in namespaces) for a in stack.apps
+        } if stack is not None else {}
+        installed_count = sum(1 for v in installed.values() if v)
+        if gojira_state != "installed":
+            current = "gojira"
+        elif stack is not None and installed_count == len(stack.apps):
+            current = "done"
+        else:
+            current = "apps"
+        # A check older than the last install describes a cluster that is gone:
+        # said so, instead of a verdict about the world before the press.
+        last_install = max((r.finished or 0.0 for r in runs if r.kind != "check" and r.finished is not None), default=0.0)
+        check_stale = bool(last_check is not None and last_check.finished is not None and last_install > last_check.finished)
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
-                    sign_in=sign_in,
-                    runs=list(reversed(runs)), last_check=last_check, check_level=level_of(last_check),
+                    sign_in=sign_in, installed=installed, installed_count=installed_count, current=current,
+                    check_stale=check_stale,
+                    runs=list(reversed(runs)), last_check=last_check, check_level=("idle" if check_stale else level_of(last_check)),
                     busy=runner.active(), gojira_state=gojira_state, gojira_version=gojira_version,
                     install_version=install_version, install_how=install_how, newer_release=newer_release,
                     gojira_note=gojira_note, show_card=show_card, app_id=app_id, app_pem=app_pem,
@@ -1005,6 +1063,18 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         except ToolError as exc:
             return notice(request, 422, str(exc), level="warn", link=f"/p/{name}/env", link_text="Back to the form")
         return RedirectResponse(f"/p/{name}/env", status_code=303)
+
+    @app.get("/p/{name}/state/{app_name}", response_class=HTMLResponse)
+    def state(name: str, app_name: str, request: Request):
+        """One app's state from the cluster, loaded into its row after the page:
+        what it is doing now, the version it runs, and Open once it answers."""
+        profile = load_profile(name)
+        stack, error = stack_or_error(profile) if profile else (None, "no such profile")
+        app_ = next((a for a in stack.apps if a.name == app_name), None) if stack else None
+        if app_ is None or profile is None:
+            return HTMLResponse(error or f"no app {app_name!r}", status_code=404)
+        return page("_state.html", request, profile=profile, app=app_,
+                    state=app_state(kubectl(env=profile.target().env), app_))
 
     @app.get("/p/{name}/tags/{app_name}", response_class=HTMLResponse)
     def tags(name: str, app_name: str, request: Request):
