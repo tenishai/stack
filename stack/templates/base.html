@@ -105,6 +105,15 @@
     tbody tr:hover td { background:#faf9fd; }
 
     /* ---------- run lines ---------- */
+    /* the run page leads with its outcome; the lines are a fold under it */
+    .verdict .outcome { display:flex; flex-direction:column; gap:2px; }
+    .verdict .next { font-weight:500; font-size:14px; }
+    .going { display:flex; align-items:center; gap:10px; margin:0 0 14px; font-size:14px; }
+    details.lines > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--muted);
+                              padding:6px 0; list-style:none; }
+    details.lines > summary::-webkit-details-marker { display:none; }
+    details.lines > summary::before { content:"▸ "; } details.lines[open] > summary::before { content:"▾ "; }
+    details.lines[open] > summary { border-bottom:1px solid var(--line); margin-bottom:4px; }
     .line { display:flex; gap:10px; padding:5px 0; border-bottom:1px solid var(--line); }
     .line:last-child { border-bottom:none; }
     .line .text { flex:1; white-space:pre-wrap; }

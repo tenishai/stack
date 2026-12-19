@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -237,6 +238,78 @@ def said(run) -> str:
 TEMPLATES.env.filters["said"] = said
 
 
+@dataclass
+class RunWords:
+    """What the run page says about a run, in one place: its title, the one
+    sentence that is its outcome (with the colour it wears), and the one thing
+    to do next. The page reads these; the lines are below them, folded."""
+    title: str
+    level: str                 # main (going) | ok | warn | fail
+    outcome: str               # "" while the run goes
+    next_text: str = ""        # the press after this one, as a sentence
+    next_href: str = ""
+    next_label: str = ""
+    lines_open: bool = True    # the raw lines: open while it goes and when it stopped
+
+
+def _what_words(run) -> str:
+    """The apps a run is about, as words: "every app", "kobo", "kobo and litellm";
+    "Gojira" for its install, "check" for a check."""
+    what = (run.what or "").strip()
+    if run.kind == "install.gojira":
+        return "Gojira"
+    if run.kind == "check":
+        return "check"
+    if not what or what == "every app":
+        return "every app" if run.kind in ("install", "upgrade") else what
+    names = [w.strip() for w in what.split(",") if w.strip()]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def run_words(run) -> RunWords:
+    """The run page's words for `run` (see RunWords). A check keeps its verdict
+    line as the outcome; an install says how long it took and what comes next."""
+    took = _runs.duration_words(run.elapsed)
+    back = (f"/p/{run.profile}", f"Back to {run.profile}")
+    what = _what_words(run)
+    verb = {"check": "Checking", "install.gojira": "Installing", "install": "Installing", "upgrade": "Upgrading"}.get(
+        run.kind, "Running")
+    subject = run.profile if run.kind == "check" else what
+    if run.finished is None:
+        going = f"{verb} {subject}"
+        if run.paused is not None:
+            return RunWords(going, "warn", "", lines_open=True)
+        return RunWords(going, "main", "", lines_open=True)
+    if run.status == "failed":
+        reason = run.reason or "see the last red line below"
+        return RunWords(f"{verb} {subject} stopped", "fail",
+                        f"Stopped after {took}: {reason}",
+                        "Fix what it names, then press again: every step reads before it writes, so the run picks "
+                        "up where the cluster is.", *back, lines_open=True)
+    if run.kind == "check":
+        verdict = run.lines[-1] if run.lines else None
+        level = {"ok": "ok", "warn": "warn", "fail": "fail"}.get(verdict.level if verdict else "", "ok")
+        return RunWords("Check", level, verdict.text if verdict else "Checked.", "", *back, lines_open=False)
+    if run.kind == "install.gojira":
+        version = next((ln.text for ln in reversed(run.lines) if ln.text.startswith("Gojira v")), "")
+        on = f"{version} is on the cluster. " if version else "Gojira is on the cluster. "
+        named = ", ".join(run.apps[:-1]) + f" and {run.apps[-1]}" if len(run.apps) > 1 else "".join(run.apps)
+        apps_words = f"the apps, {named}," if named else "the apps"
+        return RunWords("Gojira is installed", "ok", f"Done in {took}. {on}".strip(),
+                        f"Next: install {apps_words} from the {run.profile} page; the button takes you there.",
+                        f"/p/{run.profile}", "Install the apps", lines_open=False)
+    if run.kind == "upgrade":
+        return RunWords(f"{what} upgraded", "ok", f"Done in {took}.", "", *back, lines_open=False)
+    subject_up = "Every app is installed" if what == "every app" else f"{what} installed"
+    next_text = "Next: open it below." if run.doors else ""
+    return RunWords(subject_up, "ok", f"Done in {took}.", next_text, *back, lines_open=False)
+
+
+TEMPLATES.env.globals["run_words"] = run_words
+TEMPLATES.env.globals["what_words"] = _what_words
+TEMPLATES.env.globals["duration_words"] = _runs.duration_words
+
+
 def level_of(run) -> str:
     """A check run's rail: idle until it has run, then its summary line's level."""
     if run is None or run.finished is None or not run.lines:
@@ -287,6 +360,78 @@ def _derived_in_env(profile: Profile) -> dict[str, str]:
         return empty
     # as the shell that sources the file sees each value: `"1"` and `1 ` are 1
     return {k: _envfile.plain(_envfile.get(text, k)) for k in _site.DERIVED_KEYS}
+
+
+class HeldForward:
+    """A port-forward kept open: `kubectl port-forward` exits on its own when the
+    pod behind the Service goes away (a restart, a roll) or when the connection
+    drops, and a browser tab that was working then says "NetworkError" on its
+    next click (the room, trial run 3, 2026-12-19). This starts it again, as
+    many times as it drops, as long as it stays up for a while between drops;
+    one that dies at once three times running (the port is taken, the Service
+    is not there) is given up, and `poll()` answers its exit code so the page
+    can say so. `poll()` is None while the door is held, the shape
+    `_port_answers` and the Open route already read."""
+
+    GIVE_UP_AFTER = 3          # quick deaths in a row
+    QUICK = 15.0               # seconds: a forward that lasted less than this died at once
+
+    def __init__(self, start: Callable[[], Any], *, pause: float = 1.0):
+        self._start = start
+        self._pause = pause
+        self.proc: Any = None
+        self._stopped = False
+        self._exit: int | None = None
+        self.restarts = 0
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        self.proc = self._start()
+        threading.Thread(target=self._keep, name="stack-door", daemon=True).start()
+
+    @staticmethod
+    def _exit_of(proc: Any) -> int | None:
+        """Block until `proc` exits; its code. A stand-in with only `poll()` is polled."""
+        if hasattr(proc, "wait"):
+            return proc.wait()
+        while proc.poll() is None:
+            time.sleep(0.2)
+        return proc.poll()
+
+    def _keep(self) -> None:
+        quick = 0
+        while not self._stopped:
+            born = time.monotonic()
+            code = self._exit_of(self.proc)
+            if self._stopped:
+                return
+            quick = quick + 1 if time.monotonic() - born < self.QUICK else 0
+            if quick >= self.GIVE_UP_AFTER:
+                with self._lock:
+                    self._exit = code if code is not None else 1
+                return
+            time.sleep(self._pause)
+            try:
+                with self._lock:
+                    self.proc = self._start()
+                    self.restarts += 1
+            except Exception:
+                with self._lock:
+                    self._exit = 1
+                return
+
+    def poll(self) -> int | None:
+        with self._lock:
+            return self._exit
+
+    def close(self) -> None:
+        self._stopped = True
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
 
 
 def _port_answers(port: int, seconds: float, proc: Any = None) -> bool:
@@ -745,8 +890,9 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         return _started(request, runner.start(name, "install", ", ".join(apps) or "every app", work))
 
     # The doors this process holds open: one port-forward per (profile, app),
-    # started by the Open button, reused while it lives. They die with `stack ui`.
-    forwards: dict[tuple[str, str], Any] = {}
+    # started by the Open button and kept open (restarted when it drops) while
+    # `stack ui` lives. They die with it.
+    forwards: dict[tuple[str, str], HeldForward] = {}
 
     @app.post("/p/{name}/open/{app_name}")
     def open_door(name: str, app_name: str, request: Request):
@@ -766,21 +912,27 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                           link=f"/p/{name}", link_text=f"Back to {name}")
         local, remote = target_app.door_ports
         door = Door(target_app.name, target_app.namespace, local, remote)
-        proc = forwards.get((name, app_name))
-        if proc is None or proc.poll() is not None:     # not started, or died
+        held = forwards.get((name, app_name))
+        if held is None or held.poll() is not None:     # not started, or given up
+            env = profile.target().env
             try:
-                proc = kubectl(env=profile.target().env).port_forward(door.namespace, f"svc/{door.app}", local, remote)
+                held = HeldForward(lambda: kubectl(env=env).port_forward(door.namespace, f"svc/{door.app}", local, remote))
+                held.start()
             except ToolError as exc:
                 return notice(request, 502, f"could not start the port-forward: {exc}. By hand: {door.command}",
                               title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
-            forwards[(name, app_name)] = proc
-        answered = _port_answers(local, seconds=8.0, proc=proc)
-        if proc.poll() is not None:
-            # the forward itself stopped: the port is taken by something else, or
+            forwards[(name, app_name)] = held
+        first = held.proc
+        answered = _port_answers(local, seconds=8.0, proc=first)
+        if first.poll() is not None or held.poll() is not None:
+            # the forward stopped at once: the port is taken by something else, or
             # kubectl could not reach the Service. Whatever answers on the port now
-            # is not the app, so this is a stop, not a redirect.
+            # is not the app, so this is a stop, not a redirect, and nothing is kept
+            # (a forward that opened and drops later is the held one's to restart).
+            held.close()
             forwards.pop((name, app_name), None)
-            return notice(request, 502, f"the port-forward stopped (exit {proc.poll()}): is localhost:{local} already "
+            code = first.poll() if first.poll() is not None else held.poll()
+            return notice(request, 502, f"the port-forward stopped (exit {code}): is localhost:{local} already "
                                         f"in use, or {door.app}'s Service not there? By hand: {door.command}",
                           title=f"{door.app} did not open", level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         if not answered:
@@ -1017,7 +1169,9 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             else:
                 run.add("warn", "Gojira is up; could not read its version")
 
-        return _started(request, runner.start(name, "install.gojira", "Gojira (scripts/install.sh)", work))
+        # the apps' names ride with the run, so Done can say what comes next by name
+        return _started(request, runner.start(name, "install.gojira", "Gojira (scripts/install.sh)", work,
+                                              apps=[a.name for a in stack.apps] if stack else []))
 
     @app.post("/p/{name}/app-card")
     async def app_card_done(name: str, request: Request):
@@ -1108,10 +1262,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                                 text=True, bufsize=1, env=tool_env(env))
         assert proc.stdout is not None
         for line in proc.stdout:
-            line = line.rstrip()
-            if not line:
-                continue
-            run.add("info", line)
+            run.say(line)          # strips the terminal's colour codes; "== " lines are headings
         return proc.wait()
 
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
@@ -1141,7 +1292,10 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         run = runner.runs.get(run_id)
         if run is None:
             return HTMLResponse("", status_code=404)
-        return page("_lines.html", request, run=run, oob=True)   # the polled response also refreshes the header badge
+        profile = load_profile(run.profile)
+        stack = stack_or_error(profile)[0] if profile else None
+        # the polled response also refreshes the header's badge and title
+        return page("_lines.html", request, run=run, env=environment(stack), oob=True)
 
     return app
 
