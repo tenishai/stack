@@ -20,24 +20,31 @@
   </div>
 </div>
 
+{# The page is three stages in the order a person does them, and it knows which
+   one they are on (`current`): that stage carries the page's one coloured button;
+   a stage that is done collapses to a line and its actions go quiet. #}
+
 {# Stage 1: the rail follows the last check #}
 <section class="stage rail-{{ check_level }}">
   <div class="stage-head">
     <span class="stage-num">1</span>
     <div class="stage-meta">
       <h2 class="stage-title">Check
-        {% if last_check %}<span class="badge b-{{ 'running' if last_check.status == 'running' else check_level }}">{{ {'ok': 'nothing missing', 'warn': 'things to look at', 'fail': 'things missing'}.get(check_level, last_check.status) if last_check.status != 'running' else last_check.status }}</span>
+        {% if check_stale %}<span class="badge b-idle">checked before the last install</span>
+        {% elif last_check %}<span class="badge b-{{ 'running' if last_check.status == 'running' else check_level }}">{{ {'ok': 'nothing missing', 'warn': 'things to look at', 'fail': 'things missing'}.get(check_level, last_check.status) if last_check.status != 'running' else last_check.status }}</span>
         {% else %}<span class="badge b-idle">not checked</span>{% endif %}</h2>
       <p class="stage-purpose">Tools on PATH, the files the stack file names, gh's access to the repos' orgs, the kube context, and each app's state on Gojira. Names what is missing; grants nothing.</p>
     </div>
     <div class="stage-action">
       <form method="post" action="/p/{{ profile.name }}/check" class="inline">
-        <button type="submit" {% if busy %}disabled{% endif %}>Run check</button>
+        <button type="submit"{% if last_check %} class="quiet"{% endif %} {% if busy %}disabled{% endif %}>{{ 'Check again' if last_check else 'Run check' }}</button>
       </form>
     </div>
   </div>
   <div class="stage-body">
-    {% if last_check %}
+    {% if check_stale %}
+    <p class="muted" style="margin:0">The last check, <a href="/runs/{{ last_check.id }}">#{{ last_check.id }}</a>, was before the last install, so its verdict is about the cluster as it was. The stages below read the cluster themselves; check again any time.</p>
+    {% elif last_check %}
     <p style="margin:0">Last check: <a href="/runs/{{ last_check.id }}">#{{ last_check.id }}</a>
        <span class="badge b-{{ last_check.status }}">{{ last_check.status }}</span>
        {% if last_check.lines %}<span class="muted">{{ last_check.lines[-1].text }}</span>{% endif %}</p>
@@ -45,6 +52,42 @@
     <p class="muted" style="margin:0">Not checked since stack ui started.</p>
     {% endif %}
     {% if show_values %}{% include "_values_card.html" %}{% endif %}
+  </div>
+</section>
+
+{# Stage 2: Gojira, the platform underneath. Done is one line. #}
+<section class="stage rail-{{ 'ok' if gojira_state == 'installed' else ('fail' if gojira_state == 'unknown' else ('main' if current == 'gojira' else 'idle')) }}{% if gojira_state == 'installed' %} is-done{% endif %}">
+  <div class="stage-head">
+    <span class="stage-num">2</span>
+    <div class="stage-meta">
+      <h2 class="stage-title">Gojira
+        {% if gojira_state == "installed" %}<span class="badge b-ok">{{ gojira_version }} is on this cluster</span>
+        {% elif gojira_state == "no-cluster" %}<span class="badge b-idle">no cluster yet</span>
+        {% elif gojira_state == "empty" %}<span class="badge b-idle">not installed yet</span>
+        {% elif gojira_state == "namespace-only" %}<span class="badge b-warn">not all up</span>
+        {% else %}<span class="badge b-fail">can't read the cluster</span>{% endif %}</h2>
+      {% if gojira_state != "installed" %}
+      <p class="stage-purpose">The deploy platform the apps run on. Next: Install Gojira{% if gojira_state == "no-cluster" %} makes the cluster (about ten minutes) and{% endif %} installs it, as a run you can watch.</p>
+      {% endif %}
+    </div>
+    <div class="stage-action">
+      {% if gojira_state == "installed" %}
+      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
+        <button type="submit" class="quiet" {% if busy %}disabled{% endif %}>{% if newer_release %}Upgrade to {{ newer_release }}{% else %}Reinstall with changed settings{% endif %}</button>
+      </form>
+      {% elif gojira_state in ("empty", "namespace-only", "no-cluster") and profile.env_file and not show_card %}
+      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
+        <button type="submit" {% if busy %}disabled{% endif %}>Install Gojira</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if gojira_state == "installed" %}
+  <div class="stage-body thin">
+    <p class="muted" style="margin:0">{% if newer_release %}{{ gojira_version }} runs here and the newest release is <span class="mono">{{ newer_release }}</span>; the button installs {{ newer_release }}.{% elif install_how == "pinned" %}The button runs the install again with the settings as they are now; installs {{ install_version }}, the release the stack file pins.{% else %}The button runs the install again, idempotent, with the settings as they are now: how Gojira itself is upgraded.{% endif %}</p>
+  </div>
+  {% else %}
+  <div class="stage-body">
     {% if show_card %}
     {% if gojira_state == "no-cluster" %}
     {# the state words come first even when the App card stands in for the row #}
@@ -92,87 +135,66 @@
         </div>
       </form>
     </div>
-    {% elif gojira_state == "installed" %}
-    <p style="margin:0"><span class="badge b-ok">Gojira</span>
-      <span class="mono">{{ gojira_version }}</span>
-      <span class="muted">is on this cluster{% if newer_release %}; the newest release is <span class="mono">{{ newer_release }}</span>{% endif %}</span></p>
-    <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline" style="margin:4px 0 0">
-      <button type="submit" class="caution" {% if busy %}disabled{% endif %}>Run install.sh again</button>
-      <span class="muted">{% if newer_release %}installs {{ newer_release }}{% elif install_how == "pinned" %}installs {{ install_version }}, the release the stack file pins{% else %}runs the install again, idempotent: how Gojira itself is upgraded{% endif %}</span>
-    </form>
     {% elif gojira_state == "namespace-only" %}
-    <div class="gojira-empty">
-      <p class="err" style="margin:0 0 6px">{{ gojira_note }}</p>
-      {% if profile.env_file %}
-      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
-      </form>
-      {% else %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
-      {% endif %}
-    </div>
+    <p class="err" style="margin:0 0 6px">{{ gojira_note }}</p>
+    {% if profile.env_file %}<p class="muted" style="margin:0">Install Gojira runs the install again onto what is there.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</p>
+    {% else %}<p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>{% endif %}
     {% elif gojira_state == "empty" %}
-    <div class="gojira-empty">
-      <p class="state" style="margin:0 0 6px">no Gojira on this cluster yet</p>
-      {% if profile.env_file %}
-      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">installs Gojira onto the cluster, as a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
-      </form>
-      {% else %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
-      {% endif %}
-    </div>
+    <p class="state" style="margin:0 0 6px">no Gojira on this cluster yet</p>
+    {% if profile.env_file %}<p class="muted" style="margin:0">Install Gojira installs it onto the cluster.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</p>
+    {% else %}<p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>{% endif %}
     {% elif gojira_state == "no-cluster" %}
-    <div class="gojira-empty">
-      <p class="state" style="margin:0 0 6px">no cluster yet</p>
-      <p class="muted" style="margin:0 0 6px">{{ gojira_note }}.</p>
-      {% if profile.env_file %}
-      <form method="post" action="/p/{{ profile.name }}/install-gojira" class="inline">
-        <button type="submit"{% if check_level != 'ok' %} class="caution"{% endif %} {% if busy %}disabled{% endif %}>Install Gojira</button>
-        <span class="muted">makes the cluster first (terraform, about ten minutes), then installs Gojira; a run you can watch.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</span>
-      </form>
-      {% else %}
-      <p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>
-      {% endif %}
-    </div>
+    <p class="state" style="margin:0 0 6px">no cluster yet</p>
+    <p class="muted" style="margin:0 0 6px">{{ gojira_note }}.</p>
+    {% if profile.env_file %}<p class="muted" style="margin:0">Install Gojira makes the cluster first (terraform, about ten minutes), then installs Gojira.{% if install_how == "pinned" %} Gojira {{ install_version }}, the release the stack file pins.{% elif install_version %} Gojira {{ install_version }}, the newest release.{% else %} The newest Gojira release, fetched on the press.{% endif %}</p>
+    {% else %}<p class="muted" style="margin:0">Set the profile's env file (<a href="/p/{{ profile.name }}/env">Gojira env form</a>) to install.</p>{% endif %}
     {% elif gojira_state == "unknown" %}
-    <div class="gojira-empty">
-      <p class="err" style="margin:0">{{ gojira_note }}</p>
-      <p class="muted" style="margin:0">Could not read this cluster, so the page does not say whether Gojira is here.
-        The install is not offered: it would go into a cluster the page cannot see.</p>
-    </div>
+    <p class="err" style="margin:0">{{ gojira_note }}</p>
+    <p class="muted" style="margin:0">Could not read this cluster, so the page does not say whether Gojira is here.
+      The install is not offered: it would go into a cluster the page cannot see.</p>
     {% endif %}
   </div>
+  {% endif %}
 </section>
 
-{# Stage 2: the only place to upgrade #}
-<section class="stage rail-main">
+{# Stage 3: the apps. Until every app in the file runs, this is the Install
+   stage and carries the page's button; after that it is where you open the
+   room and pick releases, and Install folds under "Install again". #}
+<section class="stage rail-{{ 'ok' if current == 'done' else ('main' if current == 'apps' else 'idle') }}{% if current == 'done' %} is-done{% endif %}">
   <div class="stage-head">
-    <span class="stage-num">2</span>
+    <span class="stage-num">3</span>
     <div class="stage-meta">
-      <h2 class="stage-title">Apps <span class="badge b-info">{{ stack.apps | length }} apps</span></h2>
-      <p class="stage-purpose">Upgrades happen here, one app at a time: pick a release, confirm its backup if it has data, press. Gojira copies the release, pins it in the contract it holds and rolls the app; an app with a deploy_repo: gets the pin as a commit there.</p>
+      <h2 class="stage-title">{% if current == 'done' %}Apps <span class="badge b-ok">{{ stack.apps | length }} installed</span>{% else %}Install the apps <span class="badge b-{{ 'info' if current == 'apps' else 'idle' }}">{{ installed_count }} of {{ stack.apps | length }} installed</span>{% endif %}</h2>
+      <p class="stage-purpose">{% if current == 'done' %}Everything in the file is running.{% for a in stack.apps if a.door %} Next: Open {{ a.name }} to use it.{% endfor %} Each row says what the app runs, read from the cluster; upgrades happen here, one app at a time: pick a release, confirm its backup if it has data, press.{% elif current == 'apps' %}Next: Install all {{ stack.apps | length }}. Every app in the file's order, each connected to Gojira and waited for, as a run you can watch, against <strong>{{ env or stack.cluster.name }}</strong>.{% elif gojira_state == 'unknown' %}The cluster could not be read, so the apps are not offered: the install would go into a cluster the page cannot see.{% else %}After Gojira: every app in the file's order, each connected to Gojira and waited for.{% endif %}</p>
+    </div>
+    <div class="stage-action">
+      {% if current == 'done' %}{% for a in stack.apps if a.door %}
+      <form method="post" action="/p/{{ profile.name }}/open/{{ a.name }}" class="inline" target="_blank">
+        <button type="submit">Open {{ a.name }}</button>
+      </form>
+      {% endfor %}
+      {% elif current == 'apps' and not busy %}
+      <form method="post" action="/p/{{ profile.name }}/install" class="inline">
+        <button type="submit">Install all {{ stack.apps | length }}</button>
+      </form>
+      {% elif current == 'apps' and busy %}
+      <span class="muted">run #{{ busy.id }} is going; <a href="/runs/{{ busy.id }}">watch it</a></span>
+      {% endif %}
     </div>
   </div>
   <div class="stage-body flush">
    <div class="table-wrap">
     <table>
-      <colgroup><col class="c-app"><col class="c-repo"><col class="c-image"><col class="c-rel"></colgroup>
-      <thead><tr><th>App</th><th>Repo</th><th>Version</th><th>Releases</th></tr></thead>
+      <colgroup><col class="c-app"><col class="c-state"><col class="c-repo"><col class="c-rel"></colgroup>
+      <thead><tr><th>App</th><th>State</th><th>From</th><th>Releases</th></tr></thead>
       <tbody>
       {% for a in stack.apps %}
       <tr>
-        <td class="app">{{ a.name }}{% if a.bootstrap %} <span class="badge b-info" title="This stack bootstraps {{ a.bootstrap }}: the run logs in to it and mints the tokens the later apps hold">bootstrap</span>{% endif %}
-          {% if a.door %}<form method="post" action="/p/{{ profile.name }}/open/{{ a.name }}" class="inline" target="_blank" style="display:inline;margin-left:6px"><button type="submit" class="quiet" title="port-forward to its Service on this machine and open it">Open</button></form>{% endif %}</td>
-        <td class="repo mono">{% if a.from_contract %}<span class="muted" title="Gojira deploys it from the contract the installer sends: no repository, no setup PR, no Actions run">no repository</span>{% else %}{{ a.connected_repo }}{% endif %}{% if a.image %}<span class="src">from {{ a.repo }}</span>{% endif %}</td>
-        {% if a.image %}{% set tag, digest = a.image | image_parts %}
-        <td class="image mono"><span class="tag">{{ tag or ('by digest' if digest else ('the deploy repo pins' if a.deploy_repo else 'Gojira holds the pin')) }}</span>{% if digest %}<span class="digest" title="{{ digest }}">{{ digest[:19] }}…</span>{% endif %}</td>
-        {% else %}
-        <td class="image"><span class="tag muted" style="font-weight:400">built from source</span></td>
-        {% endif %}
-        <td class="rel">{% if a.releases %}<div hx-get="/p/{{ profile.name }}/tags/{{ a.name }}" hx-trigger="load" hx-swap="innerHTML"><span class="note">reading releases…</span></div>
+        <td class="app">{{ a.name }}{% if a.bootstrap %} <span class="badge b-info" title="This stack bootstraps {{ a.bootstrap }}: the run logs in to it and mints the tokens the later apps hold">bootstrap</span>{% endif %}</td>
+        <td class="state-cell">{% if gojira_state in ("installed", "namespace-only", "empty") %}<div hx-get="/p/{{ profile.name }}/state/{{ a.name }}" hx-trigger="load" hx-swap="innerHTML"><span class="note">reading…</span></div>{% else %}<span class="note">{{ 'not installed' if gojira_state == 'no-cluster' else "can't read the cluster" }}</span>{% endif %}</td>
+        <td class="repo mono">{% if a.from_contract %}<span class="muted" title="Gojira deploys it from the contract the installer sends: no repository, no setup PR, no Actions run">no repository</span>{% else %}{{ a.connected_repo }}{% endif %}{% if a.image %}<span class="src">releases of {{ a.repo }}</span>{% endif %}</td>
+        <td class="rel">{% if installed[a.name] is false %}<span class="note">after the install</span>
+            {% elif a.releases %}<div hx-get="/p/{{ profile.name }}/tags/{{ a.name }}" hx-trigger="load" hx-swap="innerHTML"><span class="note">reading releases…</span></div>
             {% elif a.image %}<span class="note" title="Set releases: in the stack file to pick releases here">no releases: in the stack file</span>
             {% else %}<span class="note">built from {{ a.repo }}</span>{% endif %}</td>
       </tr>
@@ -183,47 +205,40 @@
       </tbody>
     </table>
    </div>
+   {% if current == 'done' %}
+   <details class="again">
+     <summary>Install again</summary>
+     <form method="post" action="/p/{{ profile.name }}/install" class="install">
+       <p class="muted" style="margin:0 0 10px">A rerun changes nothing it finds in place. Tick an app to provision it again, so a changed contract takes effect.</p>
+       <div class="checks">{% for a in stack.apps %}<label><input type="checkbox" name="apps" value="{{ a.name }}"> {{ a.name }}</label>{% endfor %}</div>
+       <div class="install-foot">
+         {% if busy %}
+         <p class="err" style="margin:0">run #{{ busy.id }} ({{ busy.kind }} on {{ busy.profile }}) is going; <a href="/runs/{{ busy.id }}">watch it</a>.</p>
+         {% else %}
+         <button type="submit" class="quiet">Install again</button>
+         <span class="muted">Runs against <strong>{{ env or stack.cluster.name }}</strong>.</span>
+         {% endif %}
+       </div>
+     </form>
+   </details>
+   {% endif %}
   </div>
 </section>
 
 {% if runs %}
-<h2>Runs</h2>
+<h2>History</h2>
 <table class="boxed">
-  <tr><th>#</th><th>What</th><th>Status</th><th>Lines</th></tr>
+  <tr><th>#</th><th>What</th><th>How it ended</th><th>Lines</th></tr>
   {% for r in runs %}
   <tr>
     <td><a href="/runs/{{ r.id }}">#{{ r.id }}</a></td>
-    <td>{{ r.kind }} · {{ r.what }}</td>
-    <td><span class="badge b-{{ r.status }}">{{ r.status }}</span></td>
+    <td>{{ run_words(r).title }}</td>
+    <td><span class="badge b-{{ r.status }}">{{ r | said }}</span></td>
     <td class="muted">{{ r.lines | length }}</td>
   </tr>
   {% endfor %}
 </table>
 {% endif %}
-
-{# Stage 3: caution, not muted #}
-<section class="stage rail-warn">
-  <div class="stage-head">
-    <span class="stage-num">3</span>
-    <div class="stage-meta">
-      <h2 class="stage-title">Install</h2>
-      <p class="stage-purpose">Every app in the file's order, or only the ticked ones. A rerun on installed apps changes nothing it finds in place; an app ticked by name is provisioned again so a changed contract takes effect.</p>
-    </div>
-  </div>
-  <div class="stage-body">
-    <form method="post" action="/p/{{ profile.name }}/install" class="install">
-      <div class="checks">{% for a in stack.apps %}<label><input type="checkbox" name="apps" value="{{ a.name }}"> {{ a.name }}</label>{% endfor %}</div>
-      <div class="install-foot">
-        {% if busy %}
-        <p class="err" style="margin:0">run #{{ busy.id }} ({{ busy.kind }} on {{ busy.profile }}) is going; <a href="/runs/{{ busy.id }}">watch it</a>.</p>
-        {% else %}
-        <button type="submit" class="caution">Install all {{ stack.apps | length }}</button>
-        <span class="muted">Ticked apps are re-provisioned. Runs against <strong>{{ env or stack.cluster.name }}</strong>.</span>
-        {% endif %}
-      </div>
-    </form>
-  </div>
-</section>
 {% endif %}
 
 <details class="profile">

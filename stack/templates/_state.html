@@ -1,0 +1,7 @@
+{# One app's state, read from the cluster after the page: what it is doing now,
+   the version it runs, and Open once it answers. Loaded per row (hx-get), so the
+   page itself never waits on kubectl four times. #}
+<span class="state-word {{ state.level }}">{{ state.word }}</span>
+{% if state.version %}<span class="state-version mono">{{ state.version }}</span>{% endif %}
+{% if state.detail %}<span class="state-detail muted">{{ state.detail }}</span>{% endif %}
+{% if state.open %}<form method="post" action="/p/{{ profile.name }}/open/{{ app.name }}" class="inline" target="_blank"><button type="submit" class="quiet" title="port-forward to it on this machine and open it; kept open while this page's server runs">Open</button></form>{% endif %}

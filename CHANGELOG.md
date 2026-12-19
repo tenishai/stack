@@ -8,6 +8,17 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **The install page knows where you are.** Three stages in the order a person does
+  them, Check, Gojira, the apps, and the one they are on carries the page's one coloured
+  button; a stage that is done collapses to a line ("v1.10.4 is on this cluster", "4
+  installed") with its actions gone quiet (Check again, Reinstall with changed settings or
+  Upgrade to vX, Install again under a fold). The apps stage is *Install the apps* with
+  **Install all N** until every app in the file is on the cluster, then *Apps*: what each
+  one runs, read from the cluster into its row after the page (running · v0.3.109 · Open;
+  starting; not all up; not installed), with the release picker only for apps that are
+  there. A check older than the last install says "not checked since the last install"
+  instead of a verdict about a cluster that is gone. Runs are History, below, in the
+  run's own words. A cluster the page cannot read offers no install into it and says so.
 - **The run page leads with the outcome.** Its title says what the run is in words
   ("Installing Gojira", "Every app is installed", "Installing kobo stopped"); a finished
   run opens with one sentence (how long it took and, when it stopped, why) and the one

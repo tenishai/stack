@@ -205,8 +205,9 @@ contents. A profile's page shows what its stack file says, and its buttons:
   yet and the env file says terraform owns it, the page runs Gojira's own
   `install.sh` from the newest Gojira release (or the one the stack file pins
   as `gojira.version`), fetched once into `~/.cache/stack/gojira/<version>`,
-  with the env file the four things wrote. Its lines stream like any run's. On an installed Gojira the same
-  button reads "Run install.sh again": the upgrade path, idempotent.
+  with the env file the four things wrote. Its lines stream like any run's. On an installed Gojira the
+  stage collapses to "vX is on this cluster" and the button goes quiet: "Upgrade to vY" when a newer
+  release has been fetched, else "Reinstall with changed settings"; idempotent either way.
 - **Check** — preflight. Tools on PATH, every file the stack file names,
   whether gh is logged in and its token sees the repos' orgs (a token with
   no SSO grant lists nothing and says nothing), the kube context, and each
@@ -218,9 +219,11 @@ contents. A profile's page shows what its stack file says, and its buttons:
   tags published there, newest first, less the one the deploy repo pins (read
   by digest). Pick one and press *Upgrade to*: the run asks Gojira for it. The
   stack file is not written. An app without `releases:` says so in its row.
-- **Install** / **Upgrade** — the command line's engine, on the apps you
-  tick (Install with none ticked is every app; Upgrade needs its apps
-  named). Pressing is the review: the PRs a run opens on the install's own
+- **Install all N** / **Install again** — the command line's engine. The apps
+  stage carries Install all N until every app in the file is on the cluster;
+  after that each row shows what the app runs (read from the cluster) and
+  Install again folds under the table, on the apps you tick (Upgrade needs
+  its apps named). Pressing is the review: the PRs a run opens on the install's own
   repos (setup PRs, pins) are merged by the run and linked in its lines, so
   the only gate left is the backup box for an app with a `data_mount`. The
   run's lines appear as they happen; a stop is the same sentence the terminal

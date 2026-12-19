@@ -185,6 +185,10 @@ apps:
     forwards = []
 
     class Kubectl(FakeKubectl):
+        def __init__(self):
+            super().__init__()
+            self.ns_set.update({"gojira", "kobo"})      # kobo is there and answers: its row offers Open
+
         def port_forward(self, ns, target, local, remote):
             forwards.append((ns, target, local, remote))
             return forward(local)
@@ -209,8 +213,8 @@ def test_a_finished_install_offers_the_door_and_open_forwards_then_redirects(tmp
     page = site.get("/runs/1").text
     assert 'action="/p/qa/open/kobo"' in page and f"http://localhost:{port}" in page
     assert f"kubectl -n kobo port-forward svc/kobo {port}:80" in page       # the same by hand
-    # the profile page offers it too, beside the app
-    assert 'action="/p/qa/open/kobo"' in site.get("/p/qa").text
+    # the profile page offers it too, in the app's row once the cluster says it runs
+    assert 'action="/p/qa/open/kobo"' in site.get("/p/qa/state/kobo").text
     r = site.post("/p/qa/open/kobo", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == f"http://localhost:{port}"
     assert site.forwards == [("kobo", "svc/kobo", port, 80)]
