@@ -185,6 +185,15 @@ def test_the_in_pod_script_speaks_to_the_rooms_api(tmp_path):
         seed.read_status("onigiri", refused)                         # nothing listening: an answer, not a traceback
 
 
-def test_the_example_recipe_names_the_sample_agent_in_a_comment_until_the_room_can_make_it():
-    text = (Path(__file__).parent.parent / "examples" / "stack-trial.yaml").read_text()
-    assert "# agents:" in text and "onigiri" in text and "tenishai/kobo#676" in text
+def test_the_trial_recipe_asks_the_room_for_the_sample_agent_and_the_room_hands_it_to_gojira():
+    """The trial install ends with someone to talk to: the recipe names onigiri,
+    and the room's settings send agents to Gojira (kobo 0.3.109+) with no mount
+    override left over from before kobo#671."""
+    import yaml
+    examples = Path(__file__).parent.parent / "examples"
+    stack = Stack.model_validate(yaml.safe_load((examples / "stack-trial.yaml").read_text()))
+    kobo = next(a for a in stack.apps if a.name == "kobo")
+    assert kobo.agents == [SeedAgent(name="onigiri", persona="helpful-generalist")]
+    assert "secret_mounts" not in (kobo.contract or {})
+    template = yaml.safe_load((examples / "stack" / "kobo-config.trial.template.yaml").read_text())
+    assert template["delivery_backend"] == "gojira" and template["bundle_registry"]

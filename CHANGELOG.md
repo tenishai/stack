@@ -13,9 +13,11 @@ releases yet; everything is under Unreleased.
   inside its pod, the way a person would; the run shows each step the room reports
   (compose, deployment setup, hello) and stops in the room's words when it says no
   or an agent does not come up. An agent the room already has is left as it is. The
-  trial file carries the sample agent as a comment until a kobo release can hand
-  agents to Gojira (tenishai/kobo#676), and the room's settings for that already:
-  `bundle_registry` and the registry writer role.
+  trial file asks for the sample agent `onigiri`; its room hands agents to Gojira
+  (`delivery_backend: gojira`, kobo 0.3.109 and later) with `bundle_registry` and the
+  registry writer role already set, so a trial install ends with someone to talk to.
+- **The trial file no longer overrides kobo's mounts.** kobo 0.3.109 marks its GitHub
+  App key mount optional itself (tenishai/kobo#671), so the workaround is gone.
 
 ### Changed
 
