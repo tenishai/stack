@@ -8,6 +8,16 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **Remove this install.** A fold under the install's page, confirmed by typing the
+  cluster name, that removes everything the install made in the project and nothing
+  else: the room's agent files in the registry and its buckets (the two things only the
+  stack knows), then Gojira's own `scripts/uninstall.sh --purge` from the fetched release
+  whose terraform state made the cluster (the newest release on the machine is not always
+  that one; when no state names the cluster the run says the cluster may be left), then
+  the script's `--check` as the verdict: "<project> holds nothing of this install", or the
+  rows of what does. Clean install, clean delete. The project, the services it turned on
+  and anything else in it stay; Remove profile forgets the install on this machine after.
+
 - **The install page knows where you are.** Three stages in the order a person does
   them, Check, Gojira, the apps, and the one they are on carries the page's one coloured
   button; a stage that is done collapses to a line ("v1.10.4 is on this cluster", "4
