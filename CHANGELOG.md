@@ -6,6 +6,18 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **terraform's state lives with the install, not with the fetched release.** The first
+  real Remove press stopped before it began: the cached release's `terraform/` still held
+  the state of a cluster deleted by hand, so a new cluster of another name read as
+  "replace" and `install.sh` refused, and two installs from one machine with one Gojira
+  release shared one state. Install Gojira and Remove now hand the scripts a terraform
+  directory beside the profile's env file (`~/.config/stack/<name>/terraform`, `TF_DIR`):
+  the release's files copied in each run, the state staying across releases, providers
+  shared through one plugin cache. An older install's state is moved over on its first
+  run after this, and the run says so.
+
 ### Added
 
 - **Remove this install.** A fold under the install's page, confirmed by typing the

@@ -14,6 +14,7 @@ in whichever release is newest on this machine.
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -61,26 +62,67 @@ def leftovers(stack: Stack, values: dict[str, str], stack_dir: Path) -> Leftover
     return out
 
 
+def state_names(state_file: Path, project: str, cluster: str) -> bool:
+    """Whether a terraform state file holds this project's cluster."""
+    try:
+        state = json.loads(state_file.read_text())
+    except (OSError, ValueError):
+        return False
+    for r in state.get("resources", []):
+        if r.get("type") != "google_container_cluster":
+            continue
+        for inst in r.get("instances", []):
+            a = inst.get("attributes") or {}
+            if a.get("project") == project and a.get("name") == cluster:
+                return True
+    return False
+
+
 def state_checkout(cache_root: Path, project: str, cluster: str) -> Path | None:
-    """The fetched Gojira release whose terraform state names this project's
-    cluster: the one `terraform destroy` has to run from. None when no state
-    on this machine names it (the cluster was made elsewhere, or by hand)."""
+    """The fetched Gojira release whose own terraform/ holds state naming this
+    project's cluster: where an install made before the state moved in with
+    the profile (`terraform_dir`) left it. None when none does."""
     for d in sorted(p for p in cache_root.glob("*") if p.is_dir()):
-        f = d / STATE_FILE
-        if not f.exists():
-            continue
-        try:
-            state = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        for r in state.get("resources", []):
-            if r.get("type") != "google_container_cluster":
-                continue
-            for inst in r.get("instances", []):
-                a = inst.get("attributes") or {}
-                if a.get("project") == project and a.get("name") == cluster:
-                    return d
+        if (d / STATE_FILE).exists() and state_names(d / STATE_FILE, project, cluster):
+            return d
     return None
+
+
+def has_state_for(tf_dir: Path, project: str, cluster: str) -> bool:
+    """Whether the install's terraform directory holds state for its cluster:
+    `terraform destroy` knows the cluster only from this."""
+    return (tf_dir / "terraform.tfstate").exists() and state_names(tf_dir / "terraform.tfstate", project, cluster)
+
+
+def terraform_dir(profile_dir: Path, checkout: Path, cache_root: Path, project: str, cluster: str) -> tuple[Path, str]:
+    """The install's own terraform directory, beside its env file: the release's
+    terraform files copied in (every run, so a newer release's files apply),
+    the provider lock kept from the first, and the state staying here across
+    releases. Gojira's scripts read it as TF_DIR. Two installs from one machine
+    with the same Gojira release no longer share one state (and one cluster
+    name), and the state no longer lives with whichever release is cached.
+
+    An install made before this kept its state in the fetched release's
+    terraform/; the first run after moves it here and says so (the note)."""
+    d = profile_dir / "terraform"
+    d.mkdir(parents=True, exist_ok=True)
+    src = checkout / "terraform"
+    for f in src.glob("*.tf"):
+        shutil.copy2(f, d / f.name)
+    lock = src / ".terraform.lock.hcl"
+    if lock.exists() and not (d / lock.name).exists():
+        shutil.copy2(lock, d / lock.name)
+    note = ""
+    if not (d / "terraform.tfstate").exists():
+        old = state_checkout(cache_root, project, cluster)
+        if old is not None:
+            for name in ("terraform.tfstate", "terraform.tfstate.backup"):
+                f = old / "terraform" / name
+                if f.exists():
+                    shutil.move(str(f), str(d / name))
+            note = (f"terraform's state for {cluster} moved from {old / 'terraform'} to {d}: "
+                    "it stays with this install now, whichever Gojira release is fetched next")
+    return d, note
 
 
 def packages_under(images: list[str], registry: str) -> list[str]:

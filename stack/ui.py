@@ -1204,9 +1204,18 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         ns = stack.gojira.namespace if stack else "gojira"
         target_env = target.env
         target_env["GOJIRA_ENV"] = str(env_path)
+        # terraform's state lives beside the env file, not in the fetched release
+        env_now = _derived_in_env(profile)
+        tf_dir, tf_note = _remove.terraform_dir(env_path.parent, repo, gojira_cache("x").parent,
+                                                env_now["PROJECT"], env_now["CLUSTER"])
+        target_env["TF_DIR"] = str(tf_dir)
+        target_env.setdefault("TF_PLUGIN_CACHE_DIR", str(gojira_cache("x").parent.parent / "terraform-plugins"))
+        Path(target_env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
 
         def work(run: _runs.Run):
             run.add("head", "install.gojira")
+            if tf_note:
+                run.add("info", tf_note)
             # a pem path written as ~/… (an older card stored it as typed) is one
             # install.sh cannot find: expand it in the file first, and say so
             pem = _envfile.plain(_envfile.get(env_path.read_text(), "GOJIRA_GITHUB_APP_PEM"))
@@ -1356,22 +1365,28 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         if env_path is None or not env_path.exists():
             return notice(request, 422, "Remove needs the profile's env file (the one Gojira was installed with); "
                                         "nothing was removed.", level="warn", link=f"/p/{name}/env", link_text="Go to the env form")
-        repo = _remove.state_checkout(gojira_cache("x").parent, project, cluster)
-        made_here = repo is not None
-        if repo is None:
-            repo = gojira_checkout(profile, fetching=False)
+        repo = gojira_checkout(profile, fetching=False)
         if repo is None or not (repo / "scripts" / "uninstall.sh").exists():
-            return notice(request, 422, "Remove needs a Gojira checkout with scripts/uninstall.sh (the release that "
-                                        "installed it is not on this machine); nothing was removed.",
+            return notice(request, 422, "Remove needs a Gojira checkout with scripts/uninstall.sh; none is fetched on "
+                                        "this machine (press Install Gojira once to fetch a release); nothing was removed.",
                           level="warn", link=f"/p/{name}", link_text=f"Back to {name}")
         target = profile.target()
         target_env = dict(target.env)
         target_env["GOJIRA_ENV"] = str(env_path)
+        # the state `terraform destroy` needs lives beside the env file (moved there
+        # from the fetched release on the first run after that change)
+        tf_dir, tf_note = _remove.terraform_dir(env_path.parent, repo, gojira_cache("x").parent, project, cluster)
+        target_env["TF_DIR"] = str(tf_dir)
+        target_env.setdefault("TF_PLUGIN_CACHE_DIR", str(gojira_cache("x").parent.parent / "terraform-plugins"))
+        Path(target_env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
+        made_here = _remove.has_state_for(tf_dir, project, cluster)
         left = _remove.leftovers(stack, profile.values(), target.stack_file.parent)
         gc = gcloud(env=target.env)
         checkout = repo
 
         def work(run: _runs.Run):
+            if tf_note:
+                run.add("info", tf_note)
             run.add("head", "what only the stack knows")
             if left.bundle_registry:
                 images = _remove.packages_under(gc.artifact_images(left.bundle_registry), left.bundle_registry)
@@ -1383,8 +1398,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             for bucket in left.buckets:
                 run.add("info", f"deleted the bucket {bucket}" if gc.delete_bucket(bucket) else f"no bucket {bucket}")
             if not made_here:
-                run.add("warn", f"no terraform state on this machine names {cluster} in {project}; Gojira's uninstall runs "
-                                f"from {checkout} and the cluster may be left for you to delete")
+                run.add("warn", f"no terraform state on this machine names {cluster} in {project} (made elsewhere, or by "
+                                f"hand); Gojira's uninstall runs from {checkout} and the cluster may be left for you to delete")
             run.add("head", f"Gojira's uninstall, from {checkout}")
             rc = _run_script(checkout, "uninstall.sh", ["--purge", "--yes"], target_env, run)
             if rc != 0:
