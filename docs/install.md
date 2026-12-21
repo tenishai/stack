@@ -165,7 +165,9 @@ nothing). Two pauses are yours:
   continues on its own.
 - **A deploy that fails on a fresh identity**: Google IAM takes about a minute
   to make a new service account usable; the installer retries once by itself.
-  A second failure stops with the Actions URL.
+  A second failure stops with the Actions URL. The same settling can take
+  several minutes for the pod's own identity, so before kobo's bootstrap the
+  installer waits until the cluster hands the pod a token, and the page says so.
 
 ## 6. The acceptance
 

@@ -73,6 +73,46 @@ log = logging.getLogger("stack")
 
 ACTIVE, AWAITING_PR, FAILED = "active", "awaiting_pr", "failed"
 WORKFLOW = "gojira-ci.yaml"
+
+# Asked in the app's pod before its setup command: does the cluster hand this
+# pod a token for its Google identity yet? Gojira wrote the Workload Identity
+# binding minutes ago and IAM takes up to about seven minutes to honour it
+# (run 41, 2026-12-21: kobo's bootstrap was refused a token at 17:25:19 and
+# given one at 17:25:20; its bucket steps had failed, its persona seed then
+# wrote into a bucket that was never made, and the page showed a 404). The
+# metadata server is asked directly, so the answer is the one the app's own
+# client will get; curl when the image has it, python when it has that; the
+# script itself always exits 0 and prints one line: `token:<http code>`, or
+# `probe:none` when the image has neither.
+IDENTITY_PROBE = ["sh", "-c", """
+u=http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token
+if command -v curl >/dev/null 2>&1; then
+  printf 'token:%s\\n' "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Metadata-Flavor: Google' "$u")"
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import sys,urllib.request,urllib.error
+try:
+    r=urllib.request.urlopen(urllib.request.Request(sys.argv[1],headers={"Metadata-Flavor":"Google"}),timeout=5)
+    print("token:%d"%r.status)
+except urllib.error.HTTPError as e:
+    print("token:%d"%e.code)
+except Exception:
+    print("token:000")' "$u"
+else
+  echo probe:none
+fi
+""".strip()]
+
+
+def read_identity_probe(out: str) -> str:
+    """What the probe said: `ok` (a token came), `none` (the image cannot ask),
+    else `waiting` (refused, or the metadata server did not answer)."""
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if ln == "token:200":
+            return "ok"
+        if ln == "probe:none":
+            return "none"
+    return "waiting"
 BOOTSTRAP_CODE = r"code=([A-Z0-9]{6})"
 IMAGE_LINE = re.compile(r"(?m)^image:.*$")
 DIGEST = re.compile(r"@(sha256:[0-9a-f]{64})")
@@ -126,6 +166,7 @@ class Options:
     rollout_seconds: float = 900.0
     bootstrap_seconds: float = 300.0     # cabal's code is good for five minutes
     iam_settle_seconds: float = 60.0     # a new deploy identity is usable after about this
+    identity_wait_seconds: float = 420.0  # the most IAM takes to honour a new Workload Identity binding
     agent_wait_seconds: float = 900.0    # an agent the room makes: compose, publish, deploy, hello
     token_ttl_days: int = 90
     yes: bool = False                    # upgrade: the data_mount backup gate was answered
@@ -395,6 +436,7 @@ class Installer:
             self.report.note(f"{app.name}: setup skipped (already running; name {app.name} to run it again)",
                              self.o.say)
             return
+        self.wait_identity(app)
         args = shlex.split(app.setup.run)
         self.o.say(f"  {app.name}: running `{app.setup.run}` in the pod")
         self.o.now(f"{app.name}: its setup command is running in the pod (`{app.setup.run}`)")
@@ -410,6 +452,42 @@ class Installer:
             self.c.kubectl.restart(app.namespace, app.name)
             self.report.note(f"{app.name}: restarted to read what setup made", self.o.say)
             self.wait_ready(app)
+
+    def wait_identity(self, app: App) -> None:
+        """Before the setup command: wait until the pod is handed a token for
+        its Google identity (IDENTITY_PROBE), so the command does not run in
+        the minutes between Gojira writing the binding and IAM honouring it.
+        A pod that cannot ask (no curl, no python) is not waited for; one that
+        is still refused at the deadline stops the run with what to do."""
+        since = time.monotonic()
+        deadline = since + self.o.identity_wait_seconds
+        while True:
+            try:
+                answer = read_identity_probe(self.c.kubectl.exec(app.namespace, app.name, IDENTITY_PROBE))
+            except ToolError as exc:
+                self.report.note(f"{app.name}: could not check its cloud identity ({exc}); running setup anyway",
+                                 self.o.say)
+                return
+            waited = int(time.monotonic() - since)
+            if answer == "ok":
+                self.o.now("")
+                if waited >= 5:
+                    self.report.note(f"{app.name}: its cloud identity took {waited} s to take effect", self.o.say)
+                return
+            if answer == "none":
+                self.report.note(f"{app.name}: its image cannot check its cloud identity; running setup anyway",
+                                 self.o.say)
+                return
+            if time.monotonic() > deadline:
+                minutes = int(self.o.identity_wait_seconds // 60)
+                raise ToolError(
+                    f"{app.name}: the cluster still refuses it a token for its Google identity after "
+                    f"{minutes} min. Press Install again in a few minutes; if it happens again, check that "
+                    f"the Kubernetes account {app.namespace}/{app.name} is bound to its Google service "
+                    f"account in IAM (Workload Identity User)")
+            self._waiting(f"{app.name}: waiting for its cloud identity to take effect (usually under a minute)",
+                          since)
+            time.sleep(self.o.poll_seconds)
 
     def seed_agents(self, app: App, *, fresh: bool) -> None:
         """Step 11: the agents the file asks the app to make (`agents:`), each

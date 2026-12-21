@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from stack.clients import AppRow, ToolError, pods_summary
+from stack.steps import IDENTITY_PROBE
 
 
 class FakeGojira:
@@ -119,6 +120,10 @@ class FakeKubectl:
         self.exec_output = "org-config repo: done\nskills bucket: done\n"
         self.exec_fail: str | None = None   # set: every exec raises ToolError with this text
         self.exec_script: list[str] = []    # answers in order, before exec_output stands in
+        # What the identity probe (steps.IDENTITY_PROBE) answers, in order; the
+        # last answer repeats. A token comes at once unless a test says otherwise.
+        self.identity_script: list[str] = ["token:200"]
+        self.identity_fail: str | None = None   # set: the probe itself cannot run
 
     def current_context(self):
         return "fake-context"
@@ -191,6 +196,11 @@ class FakeKubectl:
         self.log_code = self.code_after_restart
 
     def exec(self, ns, deploy, args):
+        if args == IDENTITY_PROBE:
+            self.calls.append(f"probe:{ns}/{deploy}")
+            if self.identity_fail:
+                raise ToolError(self.identity_fail)
+            return self.identity_script.pop(0) if len(self.identity_script) > 1 else self.identity_script[0]
         self.calls.append(f"exec:{ns}/{deploy}:{' '.join(args)}")
         if self.exec_fail:
             raise ToolError(self.exec_fail)

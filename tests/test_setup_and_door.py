@@ -6,6 +6,7 @@ that port-forwards and sends the browser there, and the same command printed
 for the terminal. Every test here fails at 0ff7f32 (no setup, no door, no
 Open route)."""
 
+import re
 import socket
 import threading
 import time
@@ -111,6 +112,88 @@ def test_setup_without_restart_leaves_the_pod_alone(tmp_path):
     inst.install()
     assert "exec:kobo/kobo:python -m kobo_api.bootstrap" in kubectl.calls
     assert "restart:kobo/kobo" not in kubectl.calls
+
+
+def test_setup_waits_until_the_pod_is_handed_a_token_for_its_identity(tmp_path):
+    """Run 41 (2026-12-21): kobo's bootstrap ran a second before IAM honoured
+    its new Workload Identity binding; the bucket steps failed on the token
+    and the page showed a 404 from the persona seed. The installer now asks
+    the pod for a token first and runs setup only once one comes."""
+    kubectl, github = _fresh_kubectl()
+    kubectl.identity_script = ["token:403", "token:403", "token:200"]
+    inst, lines = _installer(tmp_path, _stack([KOBO]), kubectl, github=github)
+    report = inst.install()
+    probes = [i for i, c in enumerate(kubectl.calls) if c == "probe:kobo/kobo"]
+    assert len(probes) == 3                                                  # refused twice, then a token
+    assert probes[-1] < kubectl.calls.index("exec:kobo/kobo:python -m kobo_api.bootstrap")
+    assert "kobo: setup ran (`python -m kobo_api.bootstrap`)" in report.done
+    assert not any("took" in d and "cloud identity" in d for d in report.done)   # under 5 s: not worth a line
+
+
+def test_the_wait_says_what_it_waits_on_and_the_note_says_how_long(tmp_path):
+    kubectl, github = _fresh_kubectl()
+    kubectl.identity_script = ["token:403", "token:200"]
+    inst, lines = _installer(tmp_path, _stack([KOBO]), kubectl, github=github)
+    nows = []
+    inst.o.now = nows.append
+    import stack.steps as steps_module
+
+    class Clock:                                   # seven seconds pass at every look; sleeping takes none
+        t = 0.0
+
+        def monotonic(self):
+            Clock.t += 7.0
+            return Clock.t
+
+        def sleep(self, s):
+            pass
+    real = steps_module.time
+    steps_module.time = Clock()
+    try:
+        report = inst.install()
+    finally:
+        steps_module.time = real
+    assert any(n.startswith("kobo: waiting for its cloud identity to take effect (usually under a minute) (for ")
+               for n in nows)
+    assert any(re.fullmatch(r"kobo: its cloud identity took \d+ s to take effect", d) for d in report.done)
+
+
+def test_an_identity_still_refused_at_the_deadline_stops_with_what_to_do(tmp_path):
+    kubectl, github = _fresh_kubectl()
+    kubectl.identity_script = ["token:403"]
+    inst, _ = _installer(tmp_path, _stack([KOBO]), kubectl, github=github)
+    inst.o.identity_wait_seconds = 0.2
+    with pytest.raises(ToolError, match=r"kobo: the cluster still refuses it a token for its Google identity after "
+                                       r"0 min\. Press Install again in a few minutes.*kobo/kobo is bound"):
+        inst.install()
+    assert "exec:kobo/kobo:python -m kobo_api.bootstrap" not in kubectl.calls   # setup never ran
+    assert "restart:kobo/kobo" not in kubectl.calls
+
+
+def test_a_pod_that_cannot_ask_for_a_token_is_not_waited_for(tmp_path):
+    kubectl, github = _fresh_kubectl()
+    kubectl.identity_script = ["probe:none"]
+    inst, _ = _installer(tmp_path, _stack([KOBO]), kubectl, github=github)
+    report = inst.install()
+    assert kubectl.calls.count("probe:kobo/kobo") == 1
+    assert "kobo: its image cannot check its cloud identity; running setup anyway" in report.done
+    assert "exec:kobo/kobo:python -m kobo_api.bootstrap" in kubectl.calls
+    kubectl, github = _fresh_kubectl()
+    kubectl.identity_fail = "exit 126: exec failed"
+    inst, _ = _installer(tmp_path, _stack([KOBO]), kubectl, github=github)
+    report = inst.install()
+    assert any(d.startswith("kobo: could not check its cloud identity (exit 126") for d in report.done)
+    assert "exec:kobo/kobo:python -m kobo_api.bootstrap" in kubectl.calls
+
+
+def test_the_probe_is_read_by_its_one_line():
+    from stack.steps import read_identity_probe
+    assert read_identity_probe("token:200\n") == "ok"
+    assert read_identity_probe("Defaulted container \"kobo\"\ntoken:200\n") == "ok"   # kubectl's own line first
+    assert read_identity_probe("token:403\n") == "waiting"
+    assert read_identity_probe("token:000\n") == "waiting"                           # no metadata server answer
+    assert read_identity_probe("") == "waiting"
+    assert read_identity_probe("probe:none\n") == "none"
 
 
 def test_a_door_is_local_and_service_port_and_an_empty_setup_is_refused():
