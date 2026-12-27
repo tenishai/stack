@@ -200,6 +200,53 @@ def check_sign_in(stack: Stack, target: Target) -> list[Check]:
     return out
 
 
+def check_postgres(stack: Stack, target: Target) -> list[Check]:
+    """The Postgres piece, before the run: who makes the server and whether it
+    is there yet, then which app gets which database. Provider gcp is made by
+    Install Gojira with the cluster, so until that press has written the host
+    into the env file the row says so (warn, not fail: the next press is the
+    fix); an install that does not make its own cluster cannot make the server
+    either (fail). Provider existing names the Secret the operator writes."""
+    from stack import postgres as pg
+
+    if stack.postgres is None:
+        return []
+    out = []
+    instance = pg.instance_name(stack.cluster.name, target.stack_file.parent)
+    what, how = "postgres", pg.words_for(stack.postgres, instance)
+    if stack.postgres.provider == "gcp":
+        made = _terraform_cluster(target.env_file)
+        host = _env_knob(target.env_file, pg.HOST_KEY)
+        if made is None:
+            out.append(Check(what, "fail", f"{how}. The env file does not say the install makes its own cluster "
+                                           "(GOJIRA_TERRAFORM=1), and the server is made the same way; set it, or "
+                                           "use provider: existing with a server of yours"))
+        elif not host:
+            out.append(Check(what, "warn", f"{how}; not there yet: Install Gojira makes it (a few minutes more than the "
+                                           "cluster alone) and writes its address into the env file"))
+        else:
+            out.append(Check(what, "ok", f"{how}; answers at {host}"))
+    else:
+        out.append(Check(what, "ok", f"{how}; the Secret's url key is an admin address, and Install refuses until it "
+                                     f"is there: `{pg.existing_hint()}`"))
+    for app, db in pg.wanted(stack):
+        where = app.secrets_naming(db.name)
+        out.append(Check(f"{app.name}: database {db.name}", "ok" if where else "warn",
+                         f"made on Install with user {db.name}; its address goes into the Secret {', '.join(where)}"
+                         if where else f"made on Install, but no Secret of {app.name} reads it: add a "
+                                       f"database-url:{db.name} value, or {{database_url}} in its template"))
+    return out
+
+
+def _env_knob(env_file: Path | None, key: str) -> str:
+    if env_file is None or not env_file.exists():
+        return ""
+    try:
+        return envfile.plain(envfile.get(env_file.read_text(), key))
+    except (OSError, ValueError):
+        return ""
+
+
 def check_org_repos(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
     """The org config repo an app reads at boot (kobo: <org>/kobo-config). Absent,
     the app makes it on its first run. Present, the app reads it and never makes a
@@ -343,7 +390,8 @@ def _app_pem_in(env_file: Path | None) -> str:
 
 
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
-    out = check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
+    out = (check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
+           + check_postgres(stack, target))
     try:
         gh = github_for(stack, target.env)
         out += check_github(stack, gh)

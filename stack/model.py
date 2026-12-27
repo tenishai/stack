@@ -17,6 +17,9 @@ Value sources are the whole vocabulary for a Secret or ConfigMap value:
     cabal-token:<sub>:<scope>    a long-lived service JWT minted on the cabal this
                                  stack just brought up (liminal, kobo)
     literal:<text>               the text itself; for names, never for secrets
+    database-url:<name>          the address of one of the app's `databases:`, with
+                                 its user and password, in the app's URL scheme
+                                 (the Postgres piece, `postgres:` at the top)
 
 Nothing here is a secret: the file names where values live, not what they are.
 """
@@ -31,7 +34,8 @@ from typing import Literal, cast
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 DNS_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
-SOURCE = re.compile(r"^(file|generate|template|cabal-token|literal):(.+)$|^gojira-token$")
+SOURCE = re.compile(r"^(file|generate|template|cabal-token|literal|database-url):(.+)$|^gojira-token$")
+SourceKind = Literal["file", "generate", "gojira-token", "template", "cabal-token", "literal", "database-url"]
 
 
 def _image_parts(image: str) -> tuple[str, str, str]:
@@ -46,7 +50,7 @@ def _image_parts(image: str) -> tuple[str, str, str]:
 class Source(BaseModel):
     """One value, by origin. Parsed from the `kind:arg` string in the file."""
 
-    kind: Literal["file", "generate", "gojira-token", "template", "cabal-token", "literal"]
+    kind: SourceKind
     arg: str = ""
     @classmethod
     def parse(cls, text: str) -> Source:
@@ -54,16 +58,18 @@ class Source(BaseModel):
         if not m:
             raise ValueError(
                 f"{text!r} is not a value source (file:, generate:, gojira-token, "
-                "template:, cabal-token:<sub>:<scope>, literal:)"
+                "template:, cabal-token:<sub>:<scope>, literal:, database-url:<name>)"
             )
         if text == "gojira-token":
             return cls(kind="gojira-token")
-        kind = cast("Literal['file', 'generate', 'template', 'cabal-token', 'literal']", m.group(1))
+        kind = cast("SourceKind", m.group(1))
         arg = m.group(2)
         if kind == "generate" and not re.fullmatch(r"\d+(:[a-z0-9-]+)?", arg):
             raise ValueError(f"generate: takes a byte count, optionally :<name> to share the value, got {arg!r}")
         if kind == "cabal-token" and ":" not in arg:
             raise ValueError(f"cabal-token takes <sub>:<scope> (e.g. service:kobo:operator), got {arg!r}")
+        if kind == "database-url" and not DNS_LABEL.match(arg):
+            raise ValueError(f"database-url takes the name of one of the app's databases:, got {arg!r}")
         return cls(kind=kind, arg=arg)
 
     @property
@@ -125,6 +131,38 @@ class SeedAgent(BaseModel):
     name: str = Field(pattern=DNS_LABEL.pattern)
     persona: str = Field(min_length=1)
     model: str = ""
+
+
+class Database(BaseModel):
+    """One database an app asks the Postgres piece for: a database and a user
+    of this name, made on Install, its address written where the app reads it
+    (a `database-url:<name>` Secret value, or `{database_url}` in a config
+    template). `scheme` is the URL scheme the app's driver wants: kobo and
+    Gojira read `postgresql://`, bab `postgresql+psycopg://`, OpenFGA
+    `postgres://`."""
+
+    name: str = Field(pattern=DNS_LABEL.pattern)
+    scheme: str = Field(default="postgresql", pattern=r"^[a-z][a-z0-9+.-]*$")
+
+
+class Postgres(BaseModel):
+    """The Postgres piece (stack#42): one server for the install, a database
+    and a user per app that asks (`databases:`), each address in a Secret of
+    its own. Off when the block is absent: every app keeps its SQLite file.
+
+    `provider` says who makes the server. `gcp`: the install's own terraform
+    makes a managed instance with the cluster (Install Gojira), private address
+    only, TLS required, daily backups with point-in-time recovery; `tier` is
+    the provider's size name for it (the default suits the room, its
+    permission service and the secrets service together; a trial could take
+    the smallest). `existing`: a server you already have; before Install,
+    put an admin address in the Secret `postgres-admin` (key `url`) in the
+    namespace `postgres`, and the run makes the databases on it. Whatever the
+    provider, everything after that Secret is the same."""
+
+    provider: Literal["gcp", "existing"] = "gcp"
+    tier: str = Field(default="db-g1-small", pattern=r"^[a-z0-9-]+$")
+    version: str = Field(default="17", pattern=r"^\d+$")
 
 
 class App(BaseModel):
@@ -189,6 +227,9 @@ class App(BaseModel):
     agents: list[SeedAgent] = []
     # Where that API answers inside the pod.
     api_in_pod: str = "http://127.0.0.1:8080"
+    # The databases this app asks the Postgres piece for (see Database); each
+    # is read back through a `database-url:<name>` source or `{database_url}`.
+    databases: list[Database] = []
     # What the operator opens when the install is done: `<local>:<service port>`
     # of the app's Service (named after the app), reached through a port-forward
     # the page or the printed command opens. "8090:80" is http://localhost:8090.
@@ -242,7 +283,21 @@ class App(BaseModel):
         if self.image and not self.releases and not tag and not digest:
             raise ValueError(f"{self.name}: image: {self.image} has no tag and the app names no releases: "
                              "to resolve one from")
+        dbs = [d.name for d in self.databases]
+        if len(dbs) != len(set(dbs)):
+            raise ValueError(f"{self.name}: databases: two share a name: {dbs}")
+        for s in self.sources():
+            if s.kind == "database-url" and s.arg not in dbs:
+                raise ValueError(f"{self.name}: database-url:{s.arg} names no database of this app; "
+                                 f"add {{name: {s.arg}}} under its databases:")
         return self
+
+    def sources(self) -> list[Source]:
+        """Every value source the app's ConfigMaps and Secrets name."""
+        return [s for keys in (*self.configmaps.values(), *self.secrets.values()) for s in keys.values()]
+
+    def database(self, name: str) -> Database:
+        return next(d for d in self.databases if d.name == name)
 
     @property
     def source_image(self) -> str:
@@ -277,6 +332,19 @@ class App(BaseModel):
 
     def needs_cabal(self) -> bool:
         return any(s.kind == "cabal-token" for keys in self.secrets.values() for s in keys.values())
+
+    def secrets_naming(self, db: str) -> list[str]:
+        """The app's Secrets whose values carry database `db`'s address: a
+        `database-url:<db>` source, or a template (which may say
+        {database_url}, the app's first database)."""
+        out = []
+        for name, keys in self.secrets.items():
+            for s in keys.values():
+                if (s.kind == "database-url" and s.arg == db) or \
+                        (s.kind == "template" and self.databases and self.databases[0].name == db):
+                    out.append(name)
+                    break
+        return out
 
     @property
     def door_ports(self) -> tuple[int, int]:
@@ -349,12 +417,20 @@ class Stack(BaseModel):
     # from their public repos, and Gojira is installed without a GitHub App
     # (Gojira v1.9.0 and later). The trial recipe, examples/stack-trial.yaml.
     github: bool = True
+    # The Postgres piece: absent, every app keeps its SQLite file (see Postgres).
+    postgres: Postgres | None = None
 
     @model_validator(mode="after")
     def _order(self):
         names = [a.name for a in self.apps]
         if len(names) != len(set(names)):
             raise ValueError(f"duplicate app names: {names}")
+        dbs = [d.name for a in self.apps for d in a.databases]
+        if dbs and self.postgres is None:
+            raise ValueError(f"{', '.join(dbs)}: databases: need the postgres: block at the top of the file "
+                             "(the piece that makes them); add it, or drop the databases:")
+        if len(dbs) != len(set(dbs)):
+            raise ValueError(f"two apps ask for a database of the same name: {dbs}; a database is one app's")
         if not self.github:
             for a in self.apps:
                 if not a.from_contract:

@@ -303,6 +303,11 @@ class KubectlClient(Protocol):
     def restart(self, ns: str, deploy: str) -> None: ...
     def exec(self, ns: str, deploy: str, args: list[str]) -> str: ...
     def port_forward(self, ns: str, target: str, local: int, remote: int) -> subprocess.Popen: ...
+    # one-off work in the cluster (the Postgres piece's databases Job)
+    def apply_manifest(self, doc: dict) -> None: ...
+    def job_state(self, ns: str, name: str) -> str: ...
+    def job_logs(self, ns: str, name: str) -> str: ...
+    def delete(self, ns: str, kind: str, name: str) -> None: ...
 
 
 class GcloudClient(Protocol):
@@ -477,6 +482,27 @@ class KubectlCLI:
     def port_forward(self, ns, target, local, remote) -> subprocess.Popen:
         return subprocess.Popen(["kubectl", *self._ctx, "-n", ns, "port-forward", target, f"{local}:{remote}"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env)
+
+    def apply_manifest(self, doc) -> None:
+        """Any one object, applied from stdin: nothing of it on a command line."""
+        self._k("apply", "-f", "-", stdin=json.dumps(doc))
+
+    def job_state(self, ns, name) -> str:
+        """`complete`, `failed`, or "" while the Job still runs (or is not there)."""
+        out = self._k("-n", ns, "get", "job", name, "-o", "jsonpath={.status.conditions[*].type}", check=False)
+        types = {t.lower() for t in out.split()}
+        if "complete" in types or "successcriteriamet" in types:
+            return "complete"
+        if "failed" in types or "failuretarget" in types:
+            return "failed"
+        return ""
+
+    def job_logs(self, ns, name) -> str:
+        """What the Job's pod printed, both streams; "" when there is none yet."""
+        return self._k("-n", ns, "logs", f"job/{name}", "--all-containers", check=False)
+
+    def delete(self, ns, kind, name) -> None:
+        self._k("-n", ns, "delete", kind, name, "--ignore-not-found", "--wait=false")
 
 
 class GcloudCLI:

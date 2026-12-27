@@ -6,6 +6,26 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Postgres for the apps, as one optional piece** (stack#42, the first of the enterprise
+  pieces). A `postgres:` block at the top of the stack file and `databases: [{name: …}]` on
+  each app that asks. `provider: gcp`: Install Gojira makes a managed Postgres 17 beside the
+  cluster from the stack's own `terraform/postgres.tf`, copied into the install's TF_DIR and
+  applied by Gojira's `tf_apply` with the same state (private address only, TLS, daily
+  backups with point-in-time recovery; the admin password an ephemeral variable, never in
+  plan or state; the instance's name suffixed once, since a deleted name is blocked for a
+  week), and writes its address into the env file as `POSTGRES_HOST`. `provider: existing`:
+  a server of yours, named by the Secret `postgres/postgres-admin`. Install then starts with
+  the piece: the admin Secret, one Job (psql, pinned by digest) that makes a user and a
+  database of each name, owned and granted, and signs in as each new user to make a table;
+  the SQL carries verifiers, not passwords. Each address goes where its app reads it: a new
+  `database-url:<name>` Secret source in the app's own URL scheme, or `{database_url}` in a
+  config template (kobo's `db_url`; the SQLite file when the app asks for none). A database
+  whose app already holds its address is left alone. Check gets a `postgres` row and one per
+  database; the Remove card says the server goes with the cluster. Absent the block, nothing
+  changes, and the trial carries none.
+
 ### Fixed
 
 - **Remove's verdict is the sweep.** On the first real press the project ended empty, but

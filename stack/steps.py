@@ -39,11 +39,9 @@ carries a `data_mount` is refused without --yes: back up the PVC first.
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
 import re
-import secrets as _secrets
 import shlex
 import tempfile
 import threading
@@ -55,6 +53,7 @@ from typing import Any
 
 import yaml
 
+from stack import postgres as _pg
 from stack import seed
 from stack.clients import (
     AppRow,
@@ -130,6 +129,7 @@ class Options:
     token_ttl_days: int = 90
     yes: bool = False                    # upgrade: the data_mount backup gate was answered
     merge_pins: bool = False             # upgrade: merge the pin PR this run opens (the UI: the press is the review)
+    database_wait_seconds: float = 600.0  # the Postgres piece's Job: a managed server answers in seconds, a node may not
     say: Callable[[str], None] = print
     # What the run is waiting on right now, with how long: set on every poll of
     # every wait, cleared when the wait ends. The page shows it under the lines,
@@ -213,6 +213,8 @@ class Installer:
         # it (or kept it): what wait_rolled waits for
         self._pins: dict[str, str] = {}
         self._named: set[str] = set()
+        # the Postgres piece: the server's host once the admin Secret is known
+        self._db_host = ""
 
     # --- the whole run ------------------------------------------------------
 
@@ -228,6 +230,9 @@ class Installer:
             raise ToolError(f"not in the stack file: {', '.join(unknown)}")
         say("== cluster")
         self.register_cluster()
+        if self.stack.postgres is not None:
+            say("== postgres")
+            self.prepare_databases(names)
         for app in self.stack.apps:
             if names and app.name not in names:
                 continue
@@ -251,6 +256,109 @@ class Installer:
             return
         self.c.gojira.register_cluster(cl.name, cl.gcp_project, cl.location, cl.gke_cluster, cl.ar_repo)
         self.report.note(f"cluster {cl.name} registered (new)", self.o.say)
+
+    # --- the Postgres piece ----------------------------------------------------
+
+    def prepare_databases(self, names: list[str]) -> None:
+        """Before any app: the admin address in its Secret, then every database
+        the apps ask for (or the named apps', on a partial run) made and probed
+        by one Job on the server (stack.postgres). A database whose app already
+        holds a Secret with its address is left alone, password and all: the
+        password lives in .generated/ on the machine that made it, and a second
+        machine must not change what a running app signs in with."""
+        pg = self.stack.postgres
+        assert pg is not None
+        k = self.c.kubectl
+        k.ensure_namespace(_pg.NAMESPACE)
+        if not k.secret_exists(_pg.NAMESPACE, _pg.ADMIN_SECRET):
+            if pg.provider != "gcp":
+                raise ToolError(f"postgres: the file says provider {pg.provider}, so the server is yours: before Install, "
+                                f"put an admin address in the Secret {_pg.NAMESPACE}/{_pg.ADMIN_SECRET} "
+                                f"(`{_pg.existing_hint()}`), and the run makes the databases on it")
+            host = self._env_knob(_pg.HOST_KEY)
+            if not host:
+                raise ToolError(f"postgres: the install's record ({self.o.env_file or 'the env file'}) names no database "
+                                "host; Install Gojira makes the server with the cluster and writes it there. Press "
+                                "Install Gojira again with the postgres: block in the file, then Install")
+            k.apply_secret(_pg.NAMESPACE, _pg.ADMIN_SECRET,
+                           {"url": _pg.admin_url(host, _pg.generated(self.o.stack_dir, _pg.ADMIN_TAG, 24))})
+            self.report.note(f"postgres: admin address written to {_pg.NAMESPACE}/{_pg.ADMIN_SECRET} ({host})", self.o.say)
+        admin = k.secret_value(_pg.NAMESPACE, _pg.ADMIN_SECRET, "url")
+        self._db_host = _pg.host_of(admin)
+        if not self._db_host:
+            raise ToolError(f"postgres: the Secret {_pg.NAMESPACE}/{_pg.ADMIN_SECRET} holds no address with a host "
+                            "in its url key (postgresql://<admin>:<password>@<host>:5432/postgres)")
+        self.report.note(f"postgres: server {self._db_host}", self.o.say)
+        todo, kept = [], []
+        for app, db in _pg.wanted(self.stack):
+            if names and app.name not in names:
+                continue
+            held = app.secrets_naming(db.name)
+            if held and any(k.secret_exists(app.namespace, s) for s in held):
+                kept.append(db.name)
+            else:
+                todo.append(db)
+        if kept:
+            self.report.note(f"postgres: {', '.join(kept)}: its app already holds the address; left as it is", self.o.say)
+        if not todo:
+            return
+        passwords = {db.name: _pg.generated(self.o.stack_dir, _pg.password_tag(db.name), 24) for db in todo}
+        k.delete(_pg.NAMESPACE, "job", _pg.JOB)      # a Job is immutable: an earlier run's must go first
+        k.apply_secret(_pg.NAMESPACE, _pg.WORK_SECRET, _pg.work_secret(todo, passwords, admin, self._db_host))
+        del passwords
+        k.apply_manifest(_pg.job_manifest())
+        try:
+            log = self._wait_job(todo)
+        finally:
+            k.delete(_pg.NAMESPACE, "secret", _pg.WORK_SECRET)
+        missing = [db.name for db in todo if db.name not in _pg.probed(log)]
+        if missing:
+            raise ToolError(f"postgres: {', '.join(missing)}: the new user could not sign in and make a table "
+                            f"(the Job's last lines: {_pg.tail(log) or 'nothing printed'})")
+        k.delete(_pg.NAMESPACE, "job", _pg.JOB)
+        for db in todo:
+            self.report.note(f"postgres: database {db.name} ready (user {db.name} signed in and made a table)", self.o.say)
+
+    def _wait_job(self, todo: list) -> str:
+        since = time.monotonic()
+        deadline = since + self.o.database_wait_seconds
+        what = ", ".join(db.name for db in todo)
+        while True:
+            state = self.c.kubectl.job_state(_pg.NAMESPACE, _pg.JOB)
+            if state:
+                self.o.now("")
+                log = self.c.kubectl.job_logs(_pg.NAMESPACE, _pg.JOB)
+                if state == "failed":
+                    raise ToolError(f"postgres: making {what} failed; psql said: {_pg.tail(log) or 'nothing'}")
+                return log
+            self._waiting(f"postgres: making the database{'s' if len(todo) > 1 else ''} {what} on {self._db_host}", since)
+            if time.monotonic() > deadline:
+                raise ToolError(f"postgres: the Job making {what} did not finish in {self.o.database_wait_seconds:.0f}s "
+                                f"(kubectl -n {_pg.NAMESPACE} describe job {_pg.JOB} says why; a pod that never "
+                                "started is the cluster's, a connection that never opened is the network's)")
+            time.sleep(self.o.poll_seconds)
+
+    def database_url(self, app: App, name: str) -> str:
+        """The address of one of the app's databases, from the server the admin
+        Secret named and the password this machine generated. A password that
+        is not here (another machine made the database) cannot be invented:
+        the app's Secret already holds the address, and that is what counts."""
+        if not self._db_host:
+            raise ToolError(f"{app.name}: database-url:{name} needs the postgres: block and its step before the apps")
+        pw = _pg.kept(self.o.stack_dir, _pg.password_tag(name))
+        if not pw:
+            raise ToolError(f"{app.name}: the password for database {name} is not on this machine "
+                            f"(.generated/{_pg.password_tag(name)} beside the stack file); the Secret that holds its "
+                            "address was written from the machine that made it. Copy the file over, or make a new "
+                            "database under another name")
+        return _pg.url_for(app.database(name), self._db_host, pw)
+
+    def _env_knob(self, key: str) -> str:
+        from stack import envfile
+
+        if self.o.env_file is None or not self.o.env_file.exists():
+            return ""
+        return envfile.plain(envfile.get(self.o.env_file.read_text(), key))
 
     # --- one app ------------------------------------------------------------
 
@@ -1144,6 +1252,8 @@ class Installer:
                            "(cabal mints no long-lived operator tokens; it lasts operator_token_ttl_seconds)")
                 return self.c.cabal.operator_token()
             return self.c.cabal.mint(s.cabal_sub, s.cabal_scope, self.o.token_ttl_days)
+        if s.kind == "database-url":
+            return self.database_url(app, s.arg)
         raise ToolError(f"unknown source {s.kind}")
 
     def _filled(self, app: App, label: str, text: str) -> str:
@@ -1155,9 +1265,13 @@ class Installer:
 
         token = self.c.gojira.api_token()
         values = {**self.o.values, "gojira_token": token}
-        wanted = tokens_in(text) & {"app_id", "installation_id"}
-        if wanted:
+        wanted = tokens_in(text) & {"app_id", "installation_id", "database_url"}
+        if wanted & {"app_id", "installation_id"}:
             values.update(self._app_values(app, label, "installation_id" in wanted))
+        if "database_url" in wanted:
+            # the app's first database, or its own file when it asks for none
+            values["database_url"] = (self.database_url(app, app.databases[0].name) if app.databases
+                                      else _pg.sqlite_url(app))
         try:
             return fill(text, values, allow=()).replace("<GOJIRA_API_TOKEN>", token)
         except ValueError as exc:
@@ -1240,18 +1354,4 @@ class Installer:
         """Made once, kept in a 600 file next to the stack file, reused after.
         A named value (`generate:32:litellm-master-key`) is one file for the
         whole stack, so every app that names it gets the same bytes."""
-        tag = s.gen_name or f"{app.name}-{s.gen_bytes}"
-        keep = self.o.stack_dir / ".generated" / tag
-        keep.parent.mkdir(mode=0o700, exist_ok=True)
-        if keep.exists():
-            return keep.read_text()
-        # URL-safe base64: the same bytes, written so a Fernet key reads them.
-        # cabal's master key is one (32 bytes, url-safe); standard base64 puts
-        # a "+" or "/" in three keys of four, and cabal 0.7 refused to start on
-        # one (the stranger run of 2026-12-13). Every other consumer takes any
-        # string, so one alphabet serves all.
-        value = base64.urlsafe_b64encode(_secrets.token_bytes(s.gen_bytes)).decode()
-        fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(value)
-        return value
+        return _pg.generated(self.o.stack_dir, s.gen_name or f"{app.name}-{s.gen_bytes}", s.gen_bytes)
