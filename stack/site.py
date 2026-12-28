@@ -29,8 +29,10 @@ TOKENS = ("org", "project", "region", "cluster")
 OPERATOR = "operator"
 # Tokens a `template:` file may also carry; the installer fills them when it
 # writes the Secret (the App's id and installation id come from the env file
-# and GitHub, the token from Gojira). A stack file never carries them.
-LATE_TOKENS = ("gojira_token", "app_id", "installation_id", "app_pem")
+# and GitHub, the token from Gojira, the database address from the Postgres
+# piece: the app's first database, or its SQLite file when it asks for none).
+# A stack file never carries them.
+LATE_TOKENS = ("gojira_token", "app_id", "installation_id", "app_pem", "database_url")
 _TOKEN = re.compile(r"\{(" + "|".join(TOKENS + (OPERATOR,) + LATE_TOKENS) + r")\}")
 
 

@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from stack import envfile as _envfile
+from stack import postgres as _postgres
 from stack import preflight as _preflight
 from stack import remove as _remove
 from stack import runs as _runs
@@ -193,7 +194,7 @@ def check_section(what: str, apps: list[str]) -> str:
         return name
     if name in ("gh", "gh login", "GitHub"):
         return "GitHub"
-    if name == "Gojira":
+    if name in ("Gojira", "postgres"):
         return "The cluster"
     return "On this machine"
 
@@ -351,6 +352,17 @@ def _app_identity_of(profile: Profile) -> tuple[str, str]:
     except Exception:
         return ("", "")
     return (vals.get("GOJIRA_GITHUB_APP_ID", ""), vals.get("GOJIRA_GITHUB_APP_PEM", ""))
+
+
+def _terraform_output(tf_dir: Path, name: str, env: dict[str, str]) -> str:
+    """One terraform output of the install's root, read raw; "" when terraform
+    cannot say (no state, no such output)."""
+    try:
+        r = subprocess.run(["terraform", f"-chdir={tf_dir}", "output", "-raw", name], capture_output=True,
+                           text=True, timeout=120, env=tool_env(env))
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def _derived_in_env(profile: Profile) -> dict[str, str]:
@@ -1211,11 +1223,20 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         target_env["TF_DIR"] = str(tf_dir)
         target_env.setdefault("TF_PLUGIN_CACHE_DIR", str(gojira_cache("x").parent.parent / "terraform-plugins"))
         Path(target_env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
+        # the Postgres piece (provider gcp): its terraform file sits beside Gojira's
+        # in TF_DIR and makes the server when these say so; the admin password
+        # travels as an ephemeral variable, in the environment, never on a line
+        pg_env = _postgres.terraform_env(stack, target.stack_file.parent) if stack else {}
+        pg_words = (_postgres.words_for(stack.postgres, pg_env["TF_VAR_postgres_instance"])
+                    if stack and stack.postgres and pg_env else "")
+        target_env.update(pg_env)
 
         def work(run: _runs.Run):
             run.add("head", "install.gojira")
             if tf_note:
                 run.add("info", tf_note)
+            if pg_words:
+                run.add("info", f"with the stack's Postgres: {pg_words}")
             # a pem path written as ~/… (an older card stored it as typed) is one
             # install.sh cannot find: expand it in the file first, and say so
             pem = _envfile.plain(_envfile.get(env_path.read_text(), "GOJIRA_GITHUB_APP_PEM"))
@@ -1230,6 +1251,16 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                 # a non-zero exit is a stop: raise so the run is marked failed the way
                 # every other run is (the script's own last line is already a red stop)
                 raise ToolError(f"scripts/install.sh exited {rc}")
+            if pg_env:
+                # the server's address, from terraform's output into the install's
+                # record: the stack run reads it there and never runs terraform
+                host = _terraform_output(tf_dir, "postgres_host", target_env)
+                if not host:
+                    raise ToolError("terraform made no Postgres: its output postgres_host is empty (was the cluster made "
+                                    "by terraform, GOJIRA_TERRAFORM=1? the stack's terraform runs with it)")
+                _envfile.save_env_file(env_path, {_postgres.HOST_KEY: host})
+                run.add("ok", f"the stack's Postgres {pg_env['TF_VAR_postgres_instance']} answers at {host} "
+                              f"(written into the env file as {_postgres.HOST_KEY}); Install makes the apps' databases on it")
             # done means the Gojira pod is ready and /healthz answers with a version
             kc = kubectl(env=target_env)
             try:
@@ -1397,6 +1428,14 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     run.add("info", f"no agent files under {left.bundle_registry}")
             for bucket in left.buckets:
                 run.add("info", f"deleted the bucket {bucket}" if gc.delete_bucket(bucket) else f"no bucket {bucket}")
+            if stack.postgres is not None:
+                dbs = [db.name for _, db in _postgres.wanted(stack)]
+                if stack.postgres.provider == "gcp":
+                    run.add("info", "the database server goes with the cluster below (terraform destroy), with "
+                                    f"everything {', '.join(dbs) or 'the apps'} kept in it")
+                else:
+                    run.add("warn", "your own database server is not touched; drop what this install made on it by hand: "
+                                    + " ".join(f'DROP DATABASE "{d}"; DROP USER "{d}";' for d in dbs))
             if not made_here:
                 run.add("warn", f"no terraform state on this machine names {cluster} in {project} (made elsewhere, or by "
                                 f"hand); Gojira's uninstall runs from {checkout} and the cluster may be left for you to delete")
@@ -1423,6 +1462,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
 
     def _run_install(repo: Path, env: dict[str, str], run: _runs.Run) -> int:
         return _run_script(repo, "install.sh", [], env, run)
+
 
     def _run_script(repo: Path, name: str, args: list[str], env: dict[str, str], run: _runs.Run) -> int:
         """Run the checkout's scripts/<name> as a subprocess, streaming its

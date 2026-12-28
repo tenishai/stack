@@ -36,7 +36,10 @@ liminal_url: http://liminal.liminal.svc.cluster.local
 cabal_url: http://cabal.cabal.svc.cluster.local
 agent_endpoint_template: "http://{name}.{name}.svc.cluster.local"
 workdir: /data/work
-db_url: sqlite:////data/kobo.db
+# Where the room keeps its records. {database_url} is the database the stack file's
+# postgres: block makes for kobo (databases: [{name: kobo}] on the app), or
+# sqlite:////data/kobo.db, the file on its own volume, when the file asks for none.
+db_url: "{database_url}"
 ui_dist: /srv/ui
 # Sign-in. This shape has none: the room is a ClusterIP Service with no hostname,
 # reached only through your own port-forward, and the kubectl credential that

@@ -119,6 +119,12 @@ class FakeKubectl:
         self.exec_output = "org-config repo: done\nskills bucket: done\n"
         self.exec_fail: str | None = None   # set: every exec raises ToolError with this text
         self.exec_script: list[str] = []    # answers in order, before exec_output stands in
+        # the Postgres piece's Job: manifests applied, what its state reads per
+        # poll ("" = still running), and what its log says
+        self.manifests: list[dict] = []
+        self.job_states: list[str] = ["complete"]
+        self.job_log = ""
+        self.deleted: list[str] = []
 
     def current_context(self):
         return "fake-context"
@@ -200,6 +206,26 @@ class FakeKubectl:
 
     def port_forward(self, ns, target, local, remote):
         raise AssertionError("fakes never port-forward")
+
+    def apply_manifest(self, doc):
+        kind, meta = doc.get("kind", "?"), doc.get("metadata", {})
+        self.calls.append(f"{kind.lower()}:{meta.get('namespace')}/{meta.get('name')}")
+        self.manifests.append(doc)
+        if kind == "Secret":
+            self.secrets[(meta["namespace"], meta["name"])] = dict(doc.get("stringData") or doc.get("data") or {})
+
+    def job_state(self, ns, name):
+        self.calls.append(f"job_state:{ns}/{name}")
+        return self.job_states.pop(0) if len(self.job_states) > 1 else self.job_states[0]
+
+    def job_logs(self, ns, name):
+        return self.job_log
+
+    def delete(self, ns, kind, name):
+        self.deleted.append(f"{kind}:{ns}/{name}")
+        self.calls.append(f"delete:{kind}:{ns}/{name}")
+        if kind == "secret":
+            self.secrets.pop((ns, name), None)
 
 
 class FakeGitHub:

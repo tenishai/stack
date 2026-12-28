@@ -24,6 +24,17 @@
 
 github: false
 
+# Optional: one Postgres for the apps that can use one (kobo's room today; bab
+# and sero as they join), a database and a user per app, each address in a
+# Secret of its own. Absent, every app keeps its SQLite file and nothing below
+# changes. With it, Install Gojira makes a managed Postgres 17 beside the cluster
+# (private address only, TLS, daily backups with point-in-time recovery; the
+# smallest size that fits the room and its services) and Install makes the
+# databases. Uncomment this block and the `databases:` line on kobo together.
+# postgres:
+#   provider: gcp            # or `existing`: a server of yours, named by the Secret postgres/postgres-admin
+#   tier: db-g1-small        # the provider's size name
+
 gojira:
   namespace: gojira
   # No version here: Install Gojira installs the newest release of tenishai/gojira,
@@ -101,6 +112,10 @@ apps:
           - roles/iam.serviceAccountAdmin
           - roles/resourcemanager.projectIamAdmin
           - roles/storage.admin
+    # With the postgres: block at the top: the room's records in a database of
+    # its own (user kobo, database kobo) instead of a file on its volume; the
+    # template's database_url token becomes its address.
+    # databases: [{name: kobo}]
     secrets:
       kobo-config:
         config.yaml: template:stack/kobo-config.trial.template.yaml

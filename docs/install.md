@@ -195,6 +195,70 @@ Gojira deploys it, and it answers in the room's chat. That is the acceptance.
 
 To go on to the full shape, add a second profile with your organization.
 
+## Postgres for the apps
+
+Off by default: each app keeps its records in a SQLite file on its own volume,
+and for one person that is the right shape (one pod, nothing else to run). A
+team's room wants a database: two serving pods and a worker, a restart with no
+gap, backups you did not write. The stack file's `postgres:` block is that, as
+one optional piece; uncomment it in `examples/stack.yaml` together with the
+`databases:` line on kobo.
+
+```yaml
+postgres:
+  provider: gcp            # or existing
+apps:
+  - name: kobo
+    databases: [{name: kobo}]
+```
+
+What happens, in order:
+
+1. **Install Gojira** makes the server with the cluster: a managed Postgres 17
+   (the smallest size that fits the room and its services; `tier:` picks
+   another), private address only, TLS required, daily backups with seven days
+   of point-in-time recovery. Its address goes into the env file as
+   `POSTGRES_HOST`, and the run says so. The admin password is generated into
+   `.generated/postgres-admin` beside the stack file (mode 600) and reaches
+   terraform as an ephemeral variable: never in the plan, never in the state.
+   The server's name ends in a short suffix made once per stack directory,
+   because a deleted instance's name is blocked for about a week and a trial
+   reinstalls into the same project.
+2. **Check** has a `postgres` row under The cluster saying who makes the server
+   and whether it is there yet, and one `<app>: database <name>` row per database.
+3. **Install** starts with the piece, before any app: the admin address is
+   written to the Secret `postgres/postgres-admin`, then one Job in that
+   namespace (psql, from a pinned image) makes a user and a database of each
+   name, the database owned by its user and the `public` schema granted to it
+   (Postgres 15 and later give a new user nothing there), and signs in as each
+   new user to make and drop a table. The SQL carries password verifiers, not
+   passwords. Each database is then an address: kobo's goes into its config
+   through `{database_url}` in the template; another app's goes into a Secret
+   value through `database-url:<name>`, in that app's own URL scheme
+   (`scheme:` on the database). A database whose app already holds a Secret
+   with its address is left alone, password and all.
+4. **Remove** takes the server down with the cluster, backups included; the
+   card says so.
+
+**A server you already have.** `provider: existing`: before Install, put an
+admin address in the Secret yourself:
+
+```bash
+kubectl -n postgres create secret generic postgres-admin \
+  --from-literal=url='postgresql://<admin>:<password>@<host>:5432/postgres?sslmode=require'
+```
+
+(`kubectl create namespace postgres` first.) The admin must be allowed to
+create roles and databases. Everything from step 3 on is the same, and Remove
+does not touch your server: the run prints the `DROP` lines for what it made.
+
+**Not in this piece yet:** moving an install that already runs on a file (kobo
+and sero ship copy tools; the step refuses to touch an app whose Secret exists,
+so the move is yours for now), Gojira's own records (its Secret must exist before
+Gojira first boots), kobo on two pods and a worker (which needs the database and
+is the next step), and a server inside the cluster for a cluster with no managed
+database.
+
 ## Who may reach the room
 
 Nobody but you, in this shape. The room has no public address and no sign-in:
@@ -236,8 +300,10 @@ things only the stack knows), then Gojira's own uninstall with `--purge`
 removes the apps with their identities and data, the agents the room made,
 Gojira, the cluster, the identity pool and the image registry, and ends with
 a sweep of the project that lists anything still there. The project itself,
-the services it has turned on, and anything else in it stay. Then **Remove
-profile** forgets the install on this machine.
+the services it has turned on, and anything else in it stay. With the Postgres
+piece on `provider: gcp`, the database server and its backups go with the
+cluster; on `provider: existing`, your server is not touched and the run
+prints the `DROP` lines. Then **Remove profile** forgets the install on this machine.
 
 From a terminal it is `TF_DIR=~/.config/stack/<name>/terraform make uninstall
 ARGS="--purge --yes"` in any fetched Gojira checkout (`~/.cache/stack/gojira/<version>`):

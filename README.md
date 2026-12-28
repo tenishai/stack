@@ -77,6 +77,7 @@ dependency order. Every Secret and ConfigMap value is a *source*, never a value:
 | `template:<path>` | a file with `{gojira_token}` filled in; relative like `file:` |
 | `cabal-token:<sub>:<scope>` | a 90-day service JWT minted on the cabal this run brought up; scope `operator` is the operator token the run logged in with (cabal mints no long-lived operator tokens), which lasts `[cabal] operator_token_ttl_seconds` of cabal's identity file |
 | `literal:<text>` | the text itself; for names, never for secrets |
+| `database-url:<name>` | the address of one of the app's `databases:` (user, password, host, in the app's URL scheme), made by the `postgres:` piece; `{database_url}` in a `template:` is the app's first one, or its SQLite file when it asks for none |
 
 An app with `cluster_objects` names files in its repo (cloned under `--repos`)
 that an operator applies once: a ClusterRole Gojira then binds through
@@ -92,6 +93,14 @@ inside its pod, and waits for each to run (the room composes it and hands it to 
 same rule for when it runs as `setup:`, and an agent the room already has is left as it is. `door: <local>:<port>` is what
 you open when the run is done: the page's **Open** button port-forwards the
 app's Service there, and `stack install` prints the command.
+
+`postgres:` at the top of the file is the optional Postgres piece (stack#42): one
+server for the install (`provider: gcp`, a managed instance Install Gojira makes
+beside the cluster; or `existing`, a server of yours named by the Secret
+`postgres/postgres-admin`), and on every app that lists `databases:` a database
+and a user of each name, made and probed by one Job before the apps install,
+each address written where that app reads it. Absent, every app keeps its SQLite
+file. [docs/install.md](docs/install.md#postgres-for-the-apps) has the shape.
 
 ## Software you did not write
 

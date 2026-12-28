@@ -103,11 +103,17 @@ def terraform_dir(profile_dir: Path, checkout: Path, cache_root: Path, project: 
     name), and the state no longer lives with whichever release is cached.
 
     An install made before this kept its state in the fetched release's
-    terraform/; the first run after moves it here and says so (the note)."""
+    terraform/; the first run after moves it here and says so (the note).
+
+    The stack's own terraform files (stack/terraform: the Postgres piece) go in
+    beside Gojira's, every run too: Gojira's tf_apply applies both as one root
+    with one state, and each makes nothing unless its variables say so."""
+    from stack.postgres import TERRAFORM_FILES
+
     d = profile_dir / "terraform"
     d.mkdir(parents=True, exist_ok=True)
     src = checkout / "terraform"
-    for f in src.glob("*.tf"):
+    for f in (*src.glob("*.tf"), *TERRAFORM_FILES.glob("*.tf")):
         shutil.copy2(f, d / f.name)
     lock = src / ".terraform.lock.hcl"
     if lock.exists() and not (d / lock.name).exists():
