@@ -99,8 +99,10 @@ def test_the_example_carries_the_block_commented_and_the_template_takes_the_toke
     assert "# postgres:" in text and "# databases: [{name: kobo}]" in text
     tmpl = (root / "examples" / "stack" / "kobo-config.template.yaml").read_text()
     assert 'db_url: "{database_url}"' in tmpl
-    # the trial template keeps its file: the trial has no block
-    assert "sqlite:////data/kobo.db" in (root / "examples" / "stack" / "kobo-config.trial.template.yaml").read_text()
+    # the trial carries the same block and its template the same token
+    trial = (root / "examples" / "stack-trial.yaml").read_text()
+    assert "# postgres:" in trial and "# databases: [{name: kobo}]" in trial
+    assert 'db_url: "{database_url}"' in (root / "examples" / "stack" / "kobo-config.trial.template.yaml").read_text()
     four = {"org": "o", "project": "p", "region": "r", "cluster": "c"}
     s = Stack.load(root / "examples" / "stack.yaml", four)
     assert s.postgres is None and not s.apps[-1].databases

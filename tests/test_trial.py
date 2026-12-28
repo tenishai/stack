@@ -57,7 +57,7 @@ def test_the_trial_room_config_names_no_github():
     assert [m.get("optional") for m in upstream["secret_mounts"]] == [None, True]   # kobo's list stands
     src = kobo.secrets["kobo-config"]["config.yaml"]
     text = (TRIAL.parent / src.arg).read_text()
-    assert site.tokens_in(text) <= {"project", "region", "cluster", "operator", "gojira_token"}
+    assert site.tokens_in(text) <= {"project", "region", "cluster", "operator", "gojira_token", "database_url"}
     doc = yaml.safe_load(site.fill(text, {**THREE, "operator": "me@example.com", "gojira_token": "t"}))
     # an empty organization, said: kobo's default is "example-org", which its
     # bootstrap would try to make a config repo in
