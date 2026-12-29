@@ -84,7 +84,7 @@ that an operator applies once: a ClusterRole Gojira then binds through
 `auto_merge_setup_pr: true`, or a run with `--merge-setup-prs`, merges its own
 setup PR; otherwise the run prints the link and waits. `setup:` is a command
 run in the app's pod once its pods are ready (kobo's `python -m
-kobo_api.bootstrap` makes the org's config repo, buckets and personas), with
+kobo_api.bootstrap` makes the buckets, the skills repo and the personas), with
 `restart: true` when the app reads what it made at start; it runs when the app
 was not fully up before the run and when the app is installed by name. `agents:` on the room
 names agents the run asks the room to make once it is up, through the room's own Create from
@@ -184,6 +184,15 @@ default) opens a pull request and waits for a person's merge — the review;
 `data_mount` is refused without `--yes`: back up the PVC first. The pin
 push's own CI run fails the contract check by design (the workflow still
 carries the old contract sha); the provision that follows regenerates it.
+
+## Changing a setting
+
+Install leaves a Secret that exists alone. A config file the stack file fills
+from a `template:` (kobo's `kobo-config`) is written again with
+`stack config stack.yaml <app>`, which says which keys differ from the running
+file, and `--write`, which writes them and restarts the app. A key the template
+leaves as `<SOMETHING>` keeps its running value and a key only the running file
+has is kept. Key names are said, values never. See docs/install.md.
 
 ## Buttons
 

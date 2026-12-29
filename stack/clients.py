@@ -392,7 +392,10 @@ class KubectlCLI:
         return self._exists(ns, "secret", name)
 
     def secret_value(self, ns, name, key) -> str:
-        out = self._k("-n", ns, "get", "secret", name, "-o", f"jsonpath={{.data.{key}}}")
+        # The dot in a key (config.yaml) is a path step to JSONPath unless escaped,
+        # as in configmap_value below: unescaped it reads back empty.
+        path = key.replace(".", "\\.")
+        out = self._k("-n", ns, "get", "secret", name, "-o", f"jsonpath={{.data.{path}}}")
         return base64.b64decode(out).decode()
 
     def apply_secret(self, ns, name, data) -> None:

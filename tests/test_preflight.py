@@ -210,6 +210,31 @@ apps:
     assert check_org_repos(stack, target, gh) == []
 
 
+def test_a_config_with_no_settings_repository_is_a_row(tmp_path):
+    """From kobo 0.3.139 a room with an organization and no `org_repo` runs on its
+    own file, once that file names its two catalogs. Check says so, and says
+    which one is blank when kobo would start with no catalogs."""
+    from stack.preflight import check_settings
+    stack, target = _stack(tmp_path, """
+apps:
+  - {name: kobo, repo: o/kobo, image: r/kobo:v1, deploy_repo: "acme/infra-kobo-deploy",
+     secrets: {kobo-config: {config.yaml: "template:kobo.tmpl"}}}
+""")
+    target.values = {"org": "acme", "project": "acme-agents", "region": "us-central1", "cluster": "gojira-sandbox"}
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\nskills_bucket: "{project}-skills"\n'
+                                        'personas_bucket: "{project}-personas"\n')
+    row = _by(check_settings(stack, target), "kobo: settings")
+    assert row.status == "ok" and "reads no repository at start" in row.detail
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\nskills_bucket: "{project}-skills"\n')
+    row = _by(check_settings(stack, target), "kobo: settings")
+    assert row.status == "fail" and "leaves personas_bucket blank" in row.detail
+    # a template that names a settings repository has its own row; no organization needs neither
+    (tmp_path / "kobo.tmpl").write_text('github_org: "{org}"\norg_repo: "{org}/kobo-config"\n')
+    assert check_settings(stack, target) == []
+    (tmp_path / "kobo.tmpl").write_text('github_org: ""\n')
+    assert check_settings(stack, target) == []
+
+
 def test_skills_are_a_row_naming_where_they_go_and_the_missing_publisher(tmp_path):
     """Shaz: "where are the skills coming from?" None ship with kobo; they go in
     <org>/kobo-skills and reach the bucket through that repo's publish workflow,

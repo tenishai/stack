@@ -27,6 +27,19 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **`stack config`: a config file written again from its template.** Install leaves a
+  Secret that exists alone, so a setting changed in a template reached a running install
+  only when someone edited the Secret by hand. `stack config <file> [app…]` fills each
+  `template:` again, compares it with what the app holds and says which keys differ;
+  `--write` writes them and restarts the app. The template's value wins for each key it
+  names, a key it leaves as `<SOMETHING>` keeps its running value, and a key only the
+  running file has is kept and named. Key names are said, values never. Command line
+  only for now.
+
+- **Check says when the room runs on its own settings.** A config that names an
+  organization and no settings repository gets a row: fine when it names its two catalog
+  buckets, a stop when one is blank (kobo would start with no catalogs).
+
 - **Remove this install.** A fold under the install's page, confirmed by typing the
   cluster name, that removes everything the install made in the project and nothing
   else: the room's agent files in the registry and its buckets (the two things only the
@@ -72,6 +85,14 @@ releases yet; everything is under Unreleased.
   App key mount optional itself (tenishai/kobo#671), so the workaround is gone.
 
 ### Changed
+
+- **The room's template names no settings repository.** From kobo 0.3.139 a room that
+  names its two catalog buckets runs on its own config file alone, so
+  `examples/stack/kobo-config.template.yaml` drops `org_repo`: every setting is in the
+  template. kobo's bootstrap still makes `<org>/kobo-config`; the room does not read it.
+  An install that already runs is not touched (its Secret exists).
+
+- **The agents' runtime in both templates is v0.19.1** (was v0.10.0), by digest.
 
 - **The trial room belongs to the person who installed it.** A room with no sign-in
   cannot tell callers apart, so every caller was nobody: no Admin section, agents made
