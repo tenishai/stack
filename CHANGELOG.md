@@ -8,6 +8,18 @@ releases yet; everything is under Unreleased.
 
 ### Fixed
 
+- **An app's setup waits for its cloud identity.** A fresh install ran kobo's bootstrap in
+  the pod the moment its pods were ready, a minute or two after Gojira wrote the pod's
+  Workload Identity binding, and Google IAM can take up to about seven minutes to honour
+  one. On run 41 (2026-12-21) the cluster refused kobo a token at 17:25:19 and handed it
+  one at 17:25:20; the bootstrap's bucket steps had already failed on the first answer, its
+  persona seed then wrote into a bucket that was never made, and the page showed only that
+  404. Before a `setup:` command the installer now asks the pod, through the cluster's
+  metadata server, whether a token comes, and waits while the page says "waiting for its
+  cloud identity to take effect (usually under a minute)". A pod that cannot ask (an image
+  with neither curl nor python) is not waited for; one still refused after seven minutes
+  stops the run with what to do.
+
 - **Remove's verdict is the sweep.** On the first real press the project ended empty, but
   Gojira's uninstall had exited 1 over four image deletions the registry refused for a few
   seconds and its own purge then finished, and the page said the install was not removed.
