@@ -4,6 +4,7 @@
     stack install examples/dogfood.yaml --merge-setup-prs   # a first install of repos you own
     stack check examples/dogfood.yaml                  # parse the file, resolve nothing
     stack upgrade examples/dogfood.yaml [app …] [--to TAG]   # the newest release, or TAG, through Gojira
+    stack config examples/stack.yaml [app …] [--write]  # a config file against its template; --write writes it
     stack env examples/stack.yaml --env-file gojira.env --set org=… --set project=… \
         --set region=… --set cluster=…                 # write Gojira's values file from the four
     stack ui                                           # the same, behind buttons on localhost
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = argparse.ArgumentParser(prog="stack")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("install", "check", "upgrade", "env"):
+    for name in ("install", "check", "upgrade", "config", "env"):
         s = sub.add_parser(name)
         s.add_argument("stack_file")
         s.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
@@ -68,6 +69,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="the data_mount apps' PVCs are backed up; roll them")
     s.add_argument("--merge-setup-prs", action="store_true",
                    help="merge the regenerated setup PRs yourself")
+    s.add_argument("-v", "--verbose", action="store_true")
+    s = sub.choices["config"]
+    s.add_argument("apps", nargs="*", help="apps whose config to look at (default: every app in the file)")
+    s.add_argument("--write", action="store_true",
+                   help="write a config that differs from its template and restart the app (default: only say what would change)")
+    s.add_argument("--env-file", default="", help="the install's gojira.env (a template naming the GitHub App reads it)")
     s.add_argument("-v", "--verbose", action="store_true")
     s = sub.add_parser("ui", help="profiles, preflight, install and upgrade behind buttons (localhost)")
     s.add_argument("--port", type=int, default=8097)
@@ -110,8 +117,8 @@ def main(argv: list[str] | None = None) -> int:
                     cabal_port=getattr(a, "cabal_port", 17497),
                     values=values, env_file=env_file)
     try:
-        report = perform(target, a.cmd, a.apps, merge_setup_prs=a.merge_setup_prs,
-                         yes=getattr(a, "yes", False), to=getattr(a, "to", ""))
+        report = perform(target, a.cmd, a.apps, merge_setup_prs=getattr(a, "merge_setup_prs", False),
+                         yes=getattr(a, "yes", False), to=getattr(a, "to", ""), write=getattr(a, "write", False))
     except ToolError as exc:
         print(f"\n{exc}" if str(exc).startswith("cannot reach Gojira") else f"\nstopped: {exc}", file=sys.stderr)
         return 1

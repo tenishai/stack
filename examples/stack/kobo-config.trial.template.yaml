@@ -8,7 +8,7 @@ github_org: ""                       # no organization: kobo's bootstrap skips i
 # The runtime every agent runs on. Every tenishai/daedalus release from v0.10.0 publishes
 # ghcr.io/tenishai/daedalus-runtime:vX.Y.Z (github.com/tenishai/daedalus/releases); pin the
 # digest from the release page.
-runtime_image: ghcr.io/tenishai/daedalus-runtime:v0.10.0@sha256:34e061ee103f3e59a804a163a950403423c8a2c4591b306775e71900c06ac082
+runtime_image: ghcr.io/tenishai/daedalus-runtime:v0.19.1@sha256:712e90b1b7acf1f6283a808220f4bd475230a203b6e0ce96354eba9d442c46a2
 gojira_url: http://gojira.gojira.svc.cluster.local
 gojira_token: "{gojira_token}"
 gojira_cluster: "{cluster}"          # the cluster name in stack.yaml

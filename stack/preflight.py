@@ -127,6 +127,29 @@ def _org_repos(stack: Stack, target: Target) -> list[tuple[str, str]]:
     return out
 
 
+def check_settings(stack: Stack, target: Target) -> list[Check]:
+    """A room whose config names an organization and no settings repository runs
+    on its own file, which is then every setting it has (kobo 0.3.139 and later).
+    kobo takes it as set up only when that file names where its two catalogs
+    live; without them it starts with no catalogs and says "no org configured".
+    A template that names an `org_repo` gets its own row (check_org_repos); one
+    with no organization (the trial) needs neither."""
+    out = []
+    for app, doc in _template_docs(stack, target):
+        if not doc.get("github_org") or doc.get("org_repo"):
+            continue
+        what = f"{app}: settings"
+        missing = [k for k in ("skills_bucket", "personas_bucket") if not doc.get(k)]
+        if missing:
+            out.append(Check(what, "fail", f"its config names an organization and no settings repository, and "
+                                           f"leaves {' and '.join(missing)} blank: {app} would start with no "
+                                           "catalogs. Name both in the template, or name an org_repo"))
+        else:
+            out.append(Check(what, "ok", f"every setting is in its config; {app} reads no repository at start "
+                                         "(kobo 0.3.139 and later)"))
+    return out
+
+
 def check_skills(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
     """What an assembled agent can be given: none ship with kobo. Skills live in
     <org>/<skills_repo> (made by kobo's first run) and reach the room only through
@@ -343,7 +366,8 @@ def _app_pem_in(env_file: Path | None) -> str:
 
 
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
-    out = check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
+    out = (check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
+           + check_settings(stack, target))
     try:
         gh = github_for(stack, target.env)
         out += check_github(stack, gh)

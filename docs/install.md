@@ -144,12 +144,14 @@ What you will see, in order:
 4. **liminal**: the same, holding its token.
 5. **kobo**: the same, with the ClusterRole applied first and three Secrets; its
    config comes from the template with the four, the App's id and installation id
-   and Gojira's token filled in. Then, inside the pod, the room's bootstrap
-   (`python -m kobo_api.bootstrap`, the file's `setup:`) makes your org's config
-   repo `<org>/kobo-config` with an `org.yaml`, the two catalog buckets, the
-   skills repo with its publish workflow, and seeds the default personas — each
-   step says done or skipped, and the run shows its last lines. The room reads
-   the org config at start, so the run restarts it and waits for the pod again.
+   and Gojira's token filled in. That file is every setting the room has: it
+   reads no repository at start (kobo 0.3.139 and later). Then, inside the pod,
+   the room's bootstrap (`python -m kobo_api.bootstrap`, the file's `setup:`)
+   makes the two catalog buckets, the skills repo with its publish workflow, and
+   seeds the default personas. Each step says done or skipped, and the run
+   shows its last lines. The bootstrap still makes `<org>/kobo-config`, a copy
+   of the settings as installed; the room does not read it. The run then
+   restarts the room and waits for the pod again.
 6. **Open kobo**: the run's last card. The button port-forwards the room's
    Service to `localhost:8090` on this machine and opens it; the same command
    is printed for a terminal (`kubectl -n kobo port-forward svc/kobo 8090:80`).
@@ -226,6 +228,28 @@ afterwards, and a later Install press keeps the pin Gojira holds. The
 UI's release picker and `stack upgrade stack.yaml <app> --to <tag>` are the same
 press from this machine. To hold an app at a release on purpose, give it
 `version: <tag>` in the stack file: Install writes that one. See the README.
+
+## Changing a setting
+
+The room's settings are the template the stack file names
+(`examples/stack/kobo-config.template.yaml`), written into the Secret
+`kobo-config` when kobo is first installed. Install leaves a Secret that exists
+alone, so a later change to the template is written with its own command:
+
+```bash
+stack config stack.yaml kobo            # which keys would change; nothing is written
+stack config stack.yaml kobo --write    # write them and restart kobo
+```
+
+The template's value wins for every key it names. A key the template leaves as
+`<SOMETHING>` keeps the value the running file has, and a key only the running
+file has is kept and named, so a setting someone added by hand is not lost. The
+run says key names, never values. A file that already matches is left alone and
+nothing restarts.
+
+What people change day to day does not need this: groups, who is an admin, the
+models on offer and the runtime agents run on are set on the room's own admin
+pages and kept in its database.
 
 ## Removing it
 

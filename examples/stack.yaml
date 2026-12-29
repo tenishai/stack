@@ -99,11 +99,12 @@ apps:
         config.yaml: template:stack/kobo-config.template.yaml
       kobo-cabal:
         CABAL_OPERATOR_TOKEN: cabal-token:service:kobo:operator
-    # Once its pods are ready, inside the pod: the room's bootstrap makes your
-    # org's config repo ({org}/kobo-config), the two buckets, the skills repo with
-    # its publish workflow, and seeds the default personas; idempotent. The room
-    # reads the org config at start, so it restarts after. Runs on a fresh install
-    # and whenever kobo is installed by name.
+    # Once its pods are ready, inside the pod: the room's bootstrap makes the two
+    # buckets, the skills repo with its publish workflow, and seeds the default
+    # personas; idempotent. (It still makes {org}/kobo-config, a copy of the room's
+    # settings as installed. The room does not read it: every setting is in the
+    # template above.) The room restarts after. Runs on a fresh install and
+    # whenever kobo is installed by name.
     setup:
       run: python -m kobo_api.bootstrap
       restart: true

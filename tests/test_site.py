@@ -58,7 +58,10 @@ def test_the_stranger_file_loads_only_with_the_four_and_then_holds_no_token():
     assert "acme" not in tmpl and "<app id>" not in tmpl
     doc = yaml.safe_load(fill(tmpl, {**FOUR, "operator": "me@example.com", "app_id": "7", "installation_id": "9",
                                      "gojira_token": "t"}))
-    assert doc["org_repo"] == "myorg/kobo-config" and doc["gcp_project"] == "my-proj"
+    assert doc["gcp_project"] == "my-proj"
+    # every setting is in this file: no settings repository, and the two catalogs named (kobo 0.3.139 and later)
+    assert "org_repo" not in doc and doc["github_org"] == "myorg"
+    assert doc["skills_bucket"] and doc["personas_bucket"]
     assert doc["github_app_id"] == "7" and doc["github_app_installation_id"] == "9"
     # the open room says so, and the installer is its first operator (stack#41)
     assert doc["allow_unauthenticated"] is True and doc["iap_audience"] == ""

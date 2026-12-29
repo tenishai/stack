@@ -5,11 +5,15 @@
 # {installation_id} from the GitHub App the env file names. Every key is
 # described in kobo's api/config.example.yaml.
 github_org: "{org}"
-org_repo: "{org}/kobo-config"       # the org's config repo (org.yaml); kobo's bootstrap creates it (install.md step 5)
+# Every setting the room has is in this file: the room reads no repository at start.
+# Naming the two catalogs below (skills_bucket, personas_bucket) is what tells it so
+# (kobo 0.3.139 and later; an earlier kobo with an organization wants an org_repo too).
+# To change a setting on an install that runs, change it here and run
+# `stack config <stack file> kobo --write` (docs/install.md, "Changing a setting").
 # The runtime every agent runs on. Every tenishai/daedalus release from v0.10.0 publishes
 # ghcr.io/tenishai/daedalus-runtime:vX.Y.Z (github.com/tenishai/daedalus/releases); pin the
 # digest from the release page.
-runtime_image: ghcr.io/tenishai/daedalus-runtime:v0.10.0@sha256:34e061ee103f3e59a804a163a950403423c8a2c4591b306775e71900c06ac082
+runtime_image: ghcr.io/tenishai/daedalus-runtime:v0.19.1@sha256:712e90b1b7acf1f6283a808220f4bd475230a203b6e0ce96354eba9d442c46a2
 gojira_url: http://gojira.gojira.svc.cluster.local
 gojira_token: "{gojira_token}"
 gojira_cluster: "{cluster}"          # the cluster name in stack.yaml
@@ -50,8 +54,8 @@ allow_unauthenticated: true
 # Who may administer the room once it signs people in: the Google account the
 # install ran as, filled from the profile. Dormant while the room is open (every
 # caller is an operator then); kobo logs an ERROR at boot for a signed-in room
-# with no operator, so the first one is seeded now. Add people here or in
-# org.yaml (kobo's bootstrap copies this list there on the first run).
+# with no operator, so the first one is seeded now. Add people here, then
+# `stack config <stack file> kobo --write`.
 operators: ["{operator}"]
 # The same GitHub App Gojira uses (install.md step 2): its id and the id of its
 # installation on your org, both read when the Secret is written; and where the

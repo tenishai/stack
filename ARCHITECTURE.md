@@ -8,7 +8,8 @@ through that Gojira, idempotently: every step reads before it writes and reports
 file says otherwise.
 
 **Entry points.**
-- `stack install <file> [app…]`, `stack upgrade <file> [app…]` — `stack/cli.py`
+- `stack install <file> [app…]`, `stack upgrade <file> [app…]`,
+  `stack config <file> [app…] [--write]` — `stack/cli.py`
 - `stack ui` — `stack/ui.py`: profiles, Check, Install/Upgrade with live lines, a
   per-app release picker; the same steps behind buttons.
 

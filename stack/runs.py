@@ -99,11 +99,12 @@ def open_gojira(stack: Stack, target: Target, say: Callable[[str], None] = print
 
 
 def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bool = False,
-            yes: bool = False, merge_pins: bool = False, to: str = "", say: Callable[[str], None] = print,
+            yes: bool = False, merge_pins: bool = False, to: str = "", write: bool = False,
+            say: Callable[[str], None] = print,
             on_pause: Callable[[Path, str], threading.Event | None] | None = None,
             on_resume: Callable[[], None] | None = None,
             now: Callable[[str], None] | None = None) -> Report:
-    """`stack install` or `stack upgrade` on `target`. Raises ToolError with
+    """`stack install`, `stack upgrade` or `stack config` on `target`. Raises ToolError with
     the sentence to show; never prints a traceback. `on_pause(path, why)` is
     told when the run waits for a file a person must put there (criterion 5)
     and may answer an Event that cuts the wait short; `on_resume()` when the
@@ -131,6 +132,11 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
                            merge_setup_prs=merge_setup_prs, yes=yes, merge_pins=merge_pins, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                            values=target.values, env_file=target.env_file)
             return Installer(stack, clients, opts).upgrade(apps, to)
+        if action == "config":
+            clients = Clients(gojira=gojira, kubectl=kubectl, github=github_for(stack, env))
+            opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root, say=say, now=now_cb,
+                           on_pause=pause_cb, on_resume=resume_cb, values=target.values, env_file=target.env_file)
+            return Installer(stack, clients, opts).config(apps, write)
         if action != "install":
             raise ToolError(f"no such action {action!r}")
         cabal_app = next((x for x in stack.apps if x.bootstrap == "cabal"), None)

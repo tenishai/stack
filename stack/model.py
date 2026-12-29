@@ -96,9 +96,9 @@ class Source(BaseModel):
 class Setup(BaseModel):
     """What an app needs done once its pods are ready, from inside the pod:
     a command `kubectl exec` runs in its deployment, and whether the deployment
-    is restarted after it. kobo's bootstrap makes the org's config repo, its
-    buckets and skills repo and seeds the personas; the room reads the org
-    config at start, so it restarts. The command must be idempotent: the
+    is restarted after it. kobo's bootstrap makes its buckets and skills repo
+    and seeds the personas, and the room restarts after it. The command must be
+    idempotent: the
     installer runs it on a fresh install and again whenever the app is asked
     for by name."""
 

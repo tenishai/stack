@@ -19,7 +19,7 @@ The order inside one app is the order the dogfood needed (2026-10-08):
   9. bootstrap         cabal only: catch the bootstrap code from its log and
                        log in, so later apps can mint tokens on it
  10. setup             apps with `setup:`: run its command in the pod (kobo's
-                       bootstrap makes the org's repo, buckets and personas),
+                       bootstrap makes the buckets, skills repo and personas),
                        restart if it says so, wait for the pods again. On a
                        fresh install, or when the app is asked for by name.
 
@@ -35,6 +35,13 @@ one-line digest pin on the deploy repo (a PR someone merges, or a direct
 push, per the file's `upgrade_gate`), press provision, let the setup PR
 settle, and wait until the deployment runs the new digest. An app that
 carries a `data_mount` is refused without --yes: back up the PVC first.
+
+`stack config` writes a config file again from its `template:`. Step 5 leaves a
+Secret that exists alone, so a setting changed in a template never reached a
+running install. `config` fills the template again, compares it with what the
+app holds, says which keys differ, and with --write writes them and restarts
+the app. A key the template leaves as `<...>` keeps its running value; a key
+only the running file has is kept. Key names are said, values never.
 """
 
 from __future__ import annotations
@@ -204,6 +211,60 @@ def merge_contract(doc: dict[str, Any], contract: dict[str, Any]) -> None:
             doc[key] = {k: v for k, v in value.items() if v is not None}
         else:
             doc[key] = value
+
+@dataclass
+class ConfigChange:
+    """What writing a config file again from its template would do to the one a
+    running app holds: key names only, never a value."""
+    text: str = ""                                        # the file to write; "" when nothing changes
+    added: list[str] = field(default_factory=list)       # in the template, not in the app's file
+    changed: list[str] = field(default_factory=list)     # in both, with another value
+    kept: list[str] = field(default_factory=list)        # the template leaves these to the app's file
+    extra: list[str] = field(default_factory=list)       # in the app's file only; kept as they are
+
+    @property
+    def differs(self) -> bool:
+        return bool(self.text)
+
+
+def _held(value: Any) -> bool:
+    """A value the template does not carry: `<SOMETHING>`, left for a person or
+    another tool to fill in the running file."""
+    return isinstance(value, str) and len(value) > 2 and value.startswith("<") and value.endswith(">")
+
+
+def config_change(live: str, wanted: str) -> ConfigChange:
+    """`wanted` (a template, filled) against `live` (what the app holds). Both
+    YAML mappings, as an app's config file is: the template's value wins for
+    every key it names; a key it leaves as `<...>` keeps the running value; a
+    key only the running file has is kept and named, so a setting someone
+    added by hand is not lost. Anything else is compared as text."""
+    try:
+        have, want = yaml.safe_load(live), yaml.safe_load(wanted)
+    except yaml.YAMLError:
+        have = want = None
+    if not isinstance(have, dict) or not isinstance(want, dict):
+        if live.strip() == wanted.strip():
+            return ConfigChange()
+        return ConfigChange(text=wanted, changed=["the whole file"])
+    out = ConfigChange(kept=sorted(k for k, v in want.items() if _held(v)),
+                       extra=sorted(k for k in have if k not in want))
+    missing = [k for k in out.kept if k not in have]
+    if missing:
+        raise ToolError(f"the template leaves {', '.join(missing)} to the running file, which has no value for "
+                        f"{'it' if len(missing) == 1 else 'them'}")
+    out.added = sorted(k for k in want if k not in have)
+    out.changed = sorted(k for k in want if k in have and k not in out.kept and want[k] != have[k])
+    if not out.added and not out.changed:
+        return out
+    if not out.kept and not out.extra:
+        out.text = wanted                                  # the template as written, comments and all
+        return out
+    merged = {k: (have[k] if k in out.kept else v) for k, v in want.items()}
+    merged.update({k: have[k] for k in out.extra})
+    out.text = yaml.safe_dump(merged, sort_keys=False, default_flow_style=False, allow_unicode=True, width=1000)
+    return out
+
 
 class Installer:
     def __init__(self, stack: Stack, clients: Clients, opts: Options):
@@ -753,6 +814,73 @@ class Installer:
             self.c.kubectl.apply_secret(app.namespace, name, data)
             del data
             self.report.note(f"{app.name}: secret {name} created ({', '.join(keys)})", self.o.say)
+
+    # --- config: an app's config file, written again from its template --------
+
+    def config(self, names: list[str] | None = None, write: bool = False) -> Report:
+        """`stack config`: for each app (or the named ones), every Secret key the
+        stack file fills from a `template:` is filled again and compared with
+        what the running app holds. Without `write` the run only says which
+        keys would change. With it, a file that differs is written and the app
+        restarted to read it. `install` never does this: it leaves a Secret
+        that exists alone, so a setting changed in the template reached a
+        running install only by hand."""
+        names = names or []
+        unknown = sorted(set(names) - {a.name for a in self.stack.apps})
+        if unknown:
+            raise ToolError(f"not in the stack file: {', '.join(unknown)}")
+        for app in self.stack.apps:
+            if names and app.name not in names:
+                continue
+            self.config_app(app, write)
+        return self.report
+
+    def config_app(self, app: App, write: bool) -> None:
+        say, k = self.o.say, self.c.kubectl
+        for name, keys in app.secrets.items():
+            templated = [key for key, s in keys.items() if s.kind == "template"]
+            if not templated:
+                continue
+            if not k.secret_exists(app.namespace, name):
+                self.report.note(f"{app.name}: secret {name} is not there yet; install makes it", say)
+                continue
+            # Every key the file names goes back in one write: the ones not from a
+            # template as the app holds them, so only a template's file can change.
+            data = {key: k.secret_value(app.namespace, name, key) for key in keys}
+            differs = []
+            for key in templated:
+                label = f"secret {name}/{key}"
+                try:
+                    change = config_change(data[key], self.resolve(app, keys[key], label))
+                except ToolError as exc:
+                    raise ToolError(f"{app.name}: {label}: {exc}") from None
+                for word, found in (("kept from the running file", change.kept),
+                                    ("only in the running file, kept", change.extra)):
+                    if found:
+                        say(f"  {app.name}: {label}: {word}: {', '.join(found)}")
+                if not change.differs:
+                    self.report.note(f"{app.name}: {label} matches its template", say)
+                    continue
+                what = "; ".join(f"{word}: {', '.join(found)}" for word, found in
+                                 (("new", change.added), ("changed", change.changed)) if found)
+                differs.append(f"{key} ({what})")
+                data[key] = change.text
+            if not differs:
+                del data
+                continue
+            if not write:
+                del data
+                self.report.note(f"{app.name}: secret {name} would change: {'; '.join(differs)}. "
+                                 "Nothing written (--write writes it and restarts the app)", say)
+                continue
+            k.apply_secret(app.namespace, name, data)
+            del data
+            self.report.note(f"{app.name}: secret {name} written: {'; '.join(differs)}", say)
+            _, total = k.pods_ready(app.namespace)
+            if total:
+                k.restart(app.namespace, app.name)
+                self.report.note(f"{app.name}: restarted to read secret {name}", say)
+                self.wait_ready(app)
 
     def app_page(self, row: AppRow) -> str:
         """Where a person reads what Gojira did to this app: its page, when the
