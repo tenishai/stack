@@ -49,10 +49,14 @@ def _state(root: Path, version: str, project: str, cluster: str) -> Path:
 
 def test_the_state_an_older_install_left_in_a_release_is_found_by_its_cluster(tmp_path):
     cache = tmp_path / "cache"
+    _state(cache, "v1.10.2", "p", "old")           # older, the same project, a cluster torn down by hand
     _state(cache, "v1.10.3", "p", "c")             # the one that made it
     _state(cache, "v1.10.4", "other", "c")         # newer, another project's
     (cache / "v1.10.5").mkdir()                    # newest, no state at all
     assert remove.state_checkout(cache, "p", "c") == cache / "v1.10.3"
+    # the same project's old state is not this install's: it was moved into a fresh profile once (2026-12-30)
+    assert remove.state_checkout(cache, "p", "new") is None
+    assert remove.state_holds(cache / "v1.10.2" / "terraform" / "terraform.tfstate", "p")
     assert remove.state_checkout(cache, "p", "elsewhere") is None
     (cache / "v1.10.3" / "terraform" / "terraform.tfstate").write_text("not json")
     assert remove.state_checkout(cache, "p", "c") is None

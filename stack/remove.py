@@ -62,23 +62,39 @@ def leftovers(stack: Stack, values: dict[str, str], stack_dir: Path) -> Leftover
     return out
 
 
-def state_names(state_file: Path, project: str, cluster: str) -> bool:
-    """Whether a terraform state file holds this install: its project's cluster,
-    or, after a destroy that got part way (the cluster gone, the database
-    server's endpoint not), anything else of the project's. One Gojira per
-    project, so the project alone names the install."""
+def _state(state_file: Path) -> dict:
     try:
-        state = json.loads(state_file.read_text())
+        return json.loads(state_file.read_text())
     except (OSError, ValueError):
-        return False
-    for r in state.get("resources", []):
-        if r.get("mode") == "data":
+        return {}
+
+
+def state_names(state_file: Path, project: str, cluster: str) -> bool:
+    """Whether a terraform state file holds this project's cluster. The one
+    question the release scan asks: an old state that happens to be about the
+    same project (an earlier install, torn down by hand) is not this install's
+    (a project-wide match moved one such state into a fresh profile, 2026-12-30)."""
+    for r in _state(state_file).get("resources", []):
+        if r.get("type") != "google_container_cluster":
             continue
         for inst in r.get("instances", []):
             a = inst.get("attributes") or {}
-            if a.get("project") != project:
-                continue
-            if r.get("type") != "google_container_cluster" or a.get("name") == cluster:
+            if a.get("project") == project and a.get("name") == cluster:
+                return True
+    return False
+
+
+def state_holds(state_file: Path, project: str) -> bool:
+    """Whether a terraform state file still holds anything of the project's:
+    the cluster, or, after a destroy that got part way (the cluster gone, the
+    database server's endpoint not), whatever is left. One Gojira per project,
+    so for the install's own state the project alone says there is something
+    left to remove."""
+    for r in _state(state_file).get("resources", []):
+        if r.get("mode") == "data":
+            continue
+        for inst in r.get("instances", []):
+            if (inst.get("attributes") or {}).get("project") == project:
                 return True
     return False
 
@@ -88,12 +104,8 @@ def state_resources(tf_dir: Path) -> list[str]:
     (`google_sql_database_instance.postgres[0]`): after a destroy, anything
     here is still in the project, whatever a sweep that never heard of it
     says. Empty when there is no state."""
-    try:
-        state = json.loads((tf_dir / "terraform.tfstate").read_text())
-    except (OSError, ValueError):
-        return []
     out: list[str] = []
-    for r in state.get("resources", []):
+    for r in _state(tf_dir / "terraform.tfstate").get("resources", []):
         if r.get("mode") == "data":
             continue
         for inst in r.get("instances", []):
@@ -114,9 +126,11 @@ def state_checkout(cache_root: Path, project: str, cluster: str) -> Path | None:
 
 
 def has_state_for(tf_dir: Path, project: str, cluster: str) -> bool:
-    """Whether the install's terraform directory holds state for its cluster:
-    `terraform destroy` knows the cluster only from this."""
-    return (tf_dir / "terraform.tfstate").exists() and state_names(tf_dir / "terraform.tfstate", project, cluster)
+    """Whether the install's own terraform directory holds anything of it:
+    the cluster (`terraform destroy` knows it only from this), or what a
+    destroy that got part way left. `cluster` is kept for the callers' words."""
+    del cluster
+    return (tf_dir / "terraform.tfstate").exists() and state_holds(tf_dir / "terraform.tfstate", project)
 
 
 def terraform_dir(profile_dir: Path, checkout: Path, cache_root: Path, project: str, cluster: str) -> tuple[Path, str]:
