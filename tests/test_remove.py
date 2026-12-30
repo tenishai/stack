@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from stack import remove
+from stack.clients import ToolError
 from stack.model import Stack
 from stack.runs import Runner
 from stack.ui import make_app, run_words
@@ -94,8 +95,12 @@ def _fake_uninstall(d: Path, *, rc: int = 0) -> None:
         "#!/usr/bin/env bash\n"
         "if [ -n \"${GOJIRA_ENV:-}\" ]; then set -a; source \"$GOJIRA_ENV\" 2>/dev/null || true; set +a; fi\n"
         "echo \"uninstall: args=$* PROJECT=$PROJECT TF_DIR=$TF_DIR\"\n"
-        "case \" $* \" in *--check*) echo '  kept  identity pool gojira'; "
-        "[ -f \"$TF_DIR/left\" ] && cat \"$TF_DIR/left\"; exit 0;; esac\n"
+        "case \" $* \" in *--check*) if [ -f \"$TF_DIR/left\" ]; then cat \"$TF_DIR/left\"; "
+        "else echo \"  nothing of Gojira's in $PROJECT\"; fi; exit 0;; esac\n"
+        # the purge: terraform's refusal when the test planted one (the state keeps what it could not
+        # destroy), else a destroy that emptied the state, as the real one does
+        "case \" $* \" in *--purge*) if [ -f \"$TF_DIR/tf-error\" ]; then cat \"$TF_DIR/tf-error\"; exit 1; fi; "
+        "[ -f \"$TF_DIR/terraform.tfstate\" ] && echo '{\"version\": 4, \"resources\": []}' > \"$TF_DIR/terraform.tfstate\";; esac\n"
         "printf '\\033[1m== 1/6 connected apps\\033[0m\\n'; echo 'removing kobo'\n"
         f"[ {rc} != 0 ] && echo '  FAILED: gcloud artifacts docker images delete x failed: manifest is referenced by parent manifests'\n"
         f"exit {rc}\n")
@@ -123,7 +128,7 @@ def _site(tmp_path, monkeypatch, *, rc=0, state=True):
     site.post("/profiles", data={"name": "t", "stack_file": str(EXAMPLES / "stack-trial.yaml"), "env_file": str(env),
                                  "kubeconfig": str(tmp_path / "kubeconfig"), "gcp_project": "p", "region": "us-central1",
                                  "cluster": "c"})
-    site.runner, site.gc, site.repo, site.env = runner, gc, repo, env
+    site.runner, site.gc, site.repo, site.env, site.k = runner, gc, repo, env, k
     return site
 
 
@@ -159,7 +164,7 @@ def test_remove_deletes_what_the_stack_knows_then_runs_gojiras_uninstall_then_ch
     purge, check = [i for i, t in enumerate(texts) if t.startswith("uninstall: args=--purge")][0], \
         [i for i, t in enumerate(texts) if t.startswith("uninstall: args=--check")][0]
     assert purge > texts.index("deleted the bucket p-kobo-personas") and check > purge
-    assert "kept  identity pool gojira" in texts                        # the --check sweep's own rows, as the verdict's lines
+    assert "nothing of Gojira's in p" in texts                          # the --check sweep's own rows, as the verdict's lines
     w = run_words(run)
     assert (w.title, w.level, w.outcome) == ("t is removed", "ok", "Done in 0 s. p holds nothing of this install.")
     assert "Remove profile" in w.next_text and w.next_label == "Back to t"
@@ -191,7 +196,53 @@ def test_what_the_sweep_finds_left_is_the_reason_the_run_stopped(tmp_path, monke
     run = site.runner.runs[1]
     _wait(run)
     assert run.status == "failed"
-    assert run_words(run).outcome.endswith("2 things of the install still in p: cluster c; image repo apps")
+    assert "2 things of the install still in p: cluster c; image repo apps. Press Remove again" in run_words(run).outcome
+
+
+def test_a_kept_line_after_a_purge_and_terraforms_leftovers_are_leftovers_and_the_run_says_why(tmp_path, monkeypatch):
+    """Shaz's press (2026-12-30): terraform could not delete the database server's
+    peering (Cloud SQL still counted the deleted instance as using it), so the
+    script stopped before its purge step; the sweep listed the apps repo as kept
+    and knew nothing of the peering or its range, and the page said "removed"
+    over a project holding all three, and hid the Remove button."""
+    site = _site(tmp_path, monkeypatch, rc=1)
+    tf_dir = site.env.parent / "terraform"
+    tf_dir.mkdir(exist_ok=True)
+    (tf_dir / "left").write_text("  kept  image repo apps\n")
+    (tf_dir / "tf-error").write_text("╷\n│ Error: Unable to remove Service Networking Connection, err: Producer services "
+                                     "(e.g. CloudSQL, Cloud Memstore, etc.) are still using this connection.\n╵\n")
+    (tf_dir / "terraform.tfstate").write_text(json.dumps({"resources": [
+        {"mode": "data", "type": "google_compute_network", "name": "postgres", "instances": [{"attributes": {"project": "p"}}]},
+        {"mode": "managed", "type": "google_compute_global_address", "name": "postgres",
+         "instances": [{"index_key": 0, "attributes": {"project": "p", "name": "c-pg-1-range"}}]},
+        {"mode": "managed", "type": "google_project_service", "name": "postgres",
+         "instances": [{"index_key": "sqladmin.googleapis.com", "attributes": {"project": "p"}}]}]}))
+    site.post("/p/t/remove", data={"confirm": "c"}, follow_redirects=False)
+    run = site.runner.runs[1]
+    _wait(run)
+    assert run.status == "failed", [ln.text for ln in run.lines]
+    outcome = run_words(run).outcome
+    assert "2 things of the install still in p: image repo apps; 2 things terraform could not destroy " \
+           "(google_compute_global_address.postgres[0], google_project_service.postgres[\"sqladmin.googleapis.com\"])" in outcome
+    assert outcome.endswith("Press Remove again in a few minutes. The uninstall stopped at: Error: Unable to remove "
+                            "Service Networking Connection, err: Producer services (e.g. CloudSQL, Cloud Memstore, etc.) "
+                            "are still using this connection.")
+    assert not any("sweep finds nothing left" in ln.text for ln in run.lines)
+    # and the page still offers Remove: the state beside the env file holds the leftovers
+    assert remove.has_state_for(tf_dir, "p", "c") and not remove.has_state_for(tf_dir, "other", "c")
+    assert "<summary>Remove this install</summary>" in site.get("/p/t").text
+
+
+def test_the_page_offers_remove_for_a_cluster_it_cannot_read_when_terraform_still_holds_something(tmp_path, monkeypatch):
+    site = _site(tmp_path, monkeypatch)
+    site.k.namespaces = lambda: (_ for _ in ()).throw(ToolError("cluster gone"))   # the cluster is gone: nothing to read
+    assert "<summary>Remove this install</summary>" not in site.get("/p/t").text   # nothing known to remove
+    tf_dir = site.env.parent / "terraform"
+    tf_dir.mkdir(exist_ok=True)
+    (tf_dir / "terraform.tfstate").write_text(json.dumps({"resources": [
+        {"mode": "managed", "type": "google_compute_forwarding_rule", "name": "postgres",
+         "instances": [{"index_key": 0, "attributes": {"project": "p", "name": "c-pg-1-endpoint"}}]}]}))
+    assert "<summary>Remove this install</summary>" in site.get("/p/t").text
 
 
 def test_without_the_releases_state_the_run_says_the_cluster_may_be_left(tmp_path, monkeypatch):

@@ -6,14 +6,25 @@ releases yet; everything is under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Remove's verdict reads the whole sweep.** After a purge a `kept` line is a leftover, and
+  so is anything terraform's state still holds, which Gojira's sweep never heard of; the run
+  then ends red naming what is still there and the error the uninstall stopped at, and the
+  install's page keeps offering Remove (it decides from the state beside the env file too,
+  not only from a cluster it can read). The first press that left a peering, its range and
+  the `apps` repository behind had said "removed" and hidden the button (2026-12-30).
+
 ### Added
 
 - **Postgres for the apps, as one optional piece** (stack#42, the first of the enterprise
   pieces). A `postgres:` block at the top of the stack file and `databases: [{name: …}]` on
   each app that asks. `provider: gcp`: Install Gojira makes a managed Postgres 17 beside the
   cluster from the stack's own `terraform/postgres.tf`, copied into the install's TF_DIR and
-  applied by Gojira's `tf_apply` with the same state (private address only, TLS, daily
-  backups with point-in-time recovery; the admin password an ephemeral variable, never in
+  applied by Gojira's `tf_apply` with the same state (no public address: a Private Service
+  Connect endpoint in the cluster's network, not a peering, which Cloud SQL would not let
+  go of at Remove; TLS, daily backups with point-in-time recovery; the admin password an
+  ephemeral variable, never in
   plan or state; the instance's name suffixed once, since a deleted name is blocked for a
   week), and writes its address into the env file as `POSTGRES_HOST`. `provider: existing`:
   a server of yours, named by the Secret `postgres/postgres-admin`. Install then starts with

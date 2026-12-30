@@ -216,8 +216,9 @@ What happens, in order:
 
 1. **Install Gojira** makes the server with the cluster: a managed Postgres 17
    (the smallest size that fits the room and its services; `tier:` picks
-   another), private address only, TLS required, daily backups with seven days
-   of point-in-time recovery. Its address goes into the env file as
+   another), no public address: the apps reach it through a private endpoint in
+   the cluster's network, TLS required, daily backups with seven days of
+   point-in-time recovery. The endpoint's address goes into the env file as
    `POSTGRES_HOST`, and the run says so. The admin password is generated into
    `.generated/postgres-admin` beside the stack file (mode 600) and reaches
    terraform as an ephemeral variable: never in the plan, never in the state.
@@ -301,9 +302,12 @@ removes the apps with their identities and data, the agents the room made,
 Gojira, the cluster, the identity pool and the image registry, and ends with
 a sweep of the project that lists anything still there. The project itself,
 the services it has turned on, and anything else in it stay. With the Postgres
-piece on `provider: gcp`, the database server and its backups go with the
-cluster; on `provider: existing`, your server is not touched and the run
-prints the `DROP` lines. Then **Remove profile** forgets the install on this machine.
+piece on `provider: gcp`, the database server, its endpoint and its backups go
+in the same terraform step as the cluster; on `provider: existing`, your server
+is not touched and the run prints the `DROP` lines. The run ends green only when
+the sweep lists nothing and terraform's state holds nothing; otherwise it says
+what is still there and why, and the install's page keeps offering Remove.
+Then **Remove profile** forgets the install on this machine.
 
 From a terminal it is `TF_DIR=~/.config/stack/<name>/terraform make uninstall
 ARGS="--purge --yes"` in any fetched Gojira checkout (`~/.cache/stack/gojira/<version>`):

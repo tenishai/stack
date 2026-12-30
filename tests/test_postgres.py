@@ -131,6 +131,7 @@ def test_sql_carries_verifiers_not_passwords_and_makes_owner_and_schema():
     assert sql.startswith("\\set ON_ERROR_STOP on")
     run = pg.run_script(dbs, "10.1.2.3")
     assert "psql \"$(cat /work/admin_url)\" -q -f /work/script.sql" in run
+    assert "pg_isready -q -h 10.1.2.3 -p 5432 && break" in run.split("psql")[0]    # the endpoint answers first
     assert "user=openfga dbname=openfga sslmode=require" in run and "probe ok openfga" in run
     assert "pw-" not in run
     v = pg.scram_verifier("x", salt=b"0123456789abcdef")
@@ -308,7 +309,12 @@ def test_the_stacks_terraform_file_goes_beside_gojiras_into_the_installs_directo
     # everything behind the one variable; the password never in plan or state
     assert 'variable "postgres"' in tf and tf.count("var.postgres ? 1 : 0") >= 5
     assert "ephemeral   = true" in tf and "password_wo" in tf
-    assert 'edition                     = "ENTERPRISE"' in tf and "ipv4_enabled                                  = false" in tf
+    flat = " ".join(tf.split())
+    assert 'edition = "ENTERPRISE"' in flat and "ipv4_enabled = false" in flat
+    # reached through a Private Service Connect endpoint, never a peering (Cloud SQL would not let it go at Remove)
+    assert "psc_enabled = true" in flat and "google_compute_forwarding_rule" in tf and "google_compute_address" in tf
+    assert "service_networking" not in tf and "VPC_PEERING" not in tf and "private_network" not in tf
+    assert "output \"postgres_host\"" in tf and "google_compute_address.postgres[0].address" in tf
     assert "deletion_protection = false" in tf and 'output "postgres_host"' in tf
 
 
@@ -401,7 +407,7 @@ def test_the_remove_card_and_run_say_what_becomes_of_the_server(tmp_path, monkey
     site.post("/p/t/remove", data={"confirm": "c"}, follow_redirects=False)
     run = site.runner.runs[1]
     _wait(run)
-    assert any("the database server goes with the cluster below (terraform destroy), with everything kobo kept in it"
+    assert any("the database server goes in the terraform step below, with everything kobo kept in it"
                in ln.text for ln in run.lines)
     site2 = _site(tmp_path / "two", monkeypatch, provider="existing")
     assert "Your own database server is not touched" in site2.get("/p/t").text

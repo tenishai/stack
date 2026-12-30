@@ -862,8 +862,12 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         last_install = max((r.finished or 0.0 for r in runs if r.kind != "check" and r.finished is not None), default=0.0)
         check_stale = bool(last_check is not None and last_check.finished is not None and last_install > last_check.finished)
         # Something of this install is on the cluster (Gojira, or an app's namespace),
-        # or the cluster itself is there to remove: the Remove fold is offered.
-        removable = gojira_state in ("installed", "namespace-only", "empty") and bool(profile.env_file)
+        # or the cluster itself is there to remove, or terraform's state beside the
+        # env file still holds something of it (a Remove that got part way: the
+        # cluster gone, not everything): the Remove fold is offered.
+        in_state = bool(profile.env_file and stack is not None and _remove.has_state_for(
+            Path(profile.env_file).expanduser().parent / "terraform", stack.cluster.gcp_project, stack.cluster.name))
+        removable = bool(profile.env_file) and (gojira_state in ("installed", "namespace-only", "empty") or in_state)
         return page("profile.html", request, profile=profile, stack=stack, error=error, env=environment(stack),
                     removable=removable,
                     sign_in=sign_in, installed=installed, installed_count=installed_count, current=current,
@@ -1431,7 +1435,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             if stack.postgres is not None:
                 dbs = [db.name for _, db in _postgres.wanted(stack)]
                 if stack.postgres.provider == "gcp":
-                    run.add("info", "the database server goes with the cluster below (terraform destroy), with "
+                    run.add("info", "the database server goes in the terraform step below, with "
                                     f"everything {', '.join(dbs) or 'the apps'} kept in it")
                 else:
                     run.add("warn", "your own database server is not touched; drop what this install made on it by hand: "
@@ -1443,20 +1447,39 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
             before = len(run.lines)
             rc = _run_script(checkout, "uninstall.sh", ["--purge", "--yes"], target_env, run)
             failed_steps = sum(1 for ln in run.lines[before:] if ln.text.startswith("FAILED:"))
+            # terraform's own refusal, when the script stopped on one (its box
+            # drawing stripped): the reason the run leads with
+            errors = [ln.text.lstrip("│ ").strip() for ln in run.lines[before:]
+                      if ln.text.lstrip("│ ").startswith("Error:")]
             # The sweep is the verdict, whatever the script's exit code: an empty
             # project is a removed install even when a step on the way reported a
             # failure a later step finished (the registry refusing an image's
             # manifests for a few seconds, deleted by the purge; trial, 2026-12-20).
+            # Three kinds of thing count as left: what the sweep lists as left or
+            # found; what it lists as kept (a purge keeps nothing, so after one a
+            # kept line is a leftover: the apps repo when the script stopped before
+            # its purge step); and what terraform's state still holds, which the
+            # sweep never heard of (the database server's endpoint, 2026-12-30).
             run.add("head", f"what is left in {project}")
             since = len(run.lines)
             _run_script(checkout, "uninstall.sh", ["--check"], target_env, run)
-            still = [ln.text for ln in run.lines[since:] if ln.text.startswith(("left ", "found "))]
+            still = [t.split(None, 1)[1] for t in (ln.text for ln in run.lines[since:])
+                     if t.startswith(("left ", "found ", "kept "))]
+            in_state = _remove.state_resources(tf_dir)
+            if in_state:
+                run.add("info", f"terraform's state still holds {len(in_state)}: {', '.join(in_state)}")
+                still.append(f"{len(in_state)} thing{'s' if len(in_state) > 1 else ''} terraform could not destroy "
+                             f"({', '.join(in_state)})")
             if still:
+                why = f" The uninstall stopped at: {errors[0]}" if errors else ""
                 raise ToolError(f"{len(still)} thing{'s' if len(still) > 1 else ''} of the install still in {project}: "
-                                + "; ".join(t.split(None, 1)[1] for t in still))
-            if rc != 0 or failed_steps:
-                run.add("warn", f"Gojira's uninstall reported {failed_steps or 'a'} failure{'s' if failed_steps != 1 else ''} "
+                                + "; ".join(still) + f". Press Remove again in a few minutes.{why}")
+            if failed_steps:
+                run.add("warn", f"Gojira's uninstall reported {failed_steps} failure{'s' if failed_steps != 1 else ''} "
                                 f"on the way (its FAILED lines above) that a later step finished; the sweep finds nothing left")
+            elif rc != 0:
+                run.add("warn", "Gojira's uninstall ended with an error on the way (above) that a later step finished; "
+                                "the sweep finds nothing left")
 
         return _started(request, runner.start(name, "remove", project, work))
 

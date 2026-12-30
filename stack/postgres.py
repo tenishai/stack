@@ -137,8 +137,12 @@ def run_script(databases: list[Database], host: str) -> str:
     """The shell the Job runs: the SQL as the admin, then one probe per database
     as its new user (sign in, make a table, drop it), each ending in a line the
     installer reads. Passwords come from files, never from the command line."""
+    # The server's endpoint can take a minute to answer after it is made (a
+    # Private Service Connect endpoint accepts a little after terraform returns):
+    # wait for it, up to two minutes, before the first psql.
     lines = ["set -eu",
              "export PGCONNECT_TIMEOUT=20",
+             f"for i in $(seq 1 24); do pg_isready -q -h {shlex.quote(host)} -p 5432 && break; sleep 5; done",
              'psql "$(cat /work/admin_url)" -q -f /work/script.sql']
     for db in databases:
         n = db.name

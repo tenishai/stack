@@ -8,13 +8,18 @@
 # by accident; `terraform destroy` in the Remove press takes it down with the
 # cluster.
 #
-# One managed instance, private address only (private services access on the
-# project's default VPC, the network the cluster is on), TLS required, daily
-# backups with 7 days of point-in-time recovery, no public IP. The admin user
-# is `postgres`; its password comes from the stack as an ephemeral variable and
-# is kept in neither the plan nor the state. The databases and users the apps
-# get are not made here: the stack run makes them on the server with one Job,
-# the same way for every provider.
+# One managed instance, no public IP, reached through a Private Service Connect
+# endpoint in the project's default VPC (the network the cluster is on): one
+# internal address and one forwarding rule, both in this state. Not private
+# services access: that peering cannot be deleted while Cloud SQL still counts
+# the deleted instance as using it (the first Remove press, 2026-12-30, left the
+# peering and its /16 behind and a second press half an hour later was refused
+# the same way), and the clean delete is the point. TLS required, daily backups
+# with 7 days of point-in-time recovery. The admin user is `postgres`; its
+# password comes from the stack as an ephemeral variable and is kept in neither
+# the plan nor the state. The databases and users the apps get are not made
+# here: the stack run makes them on the server with one Job, the same way for
+# every provider.
 
 variable "postgres" {
   description = "Make the stack's Postgres (true when the stack file has a postgres: block with provider gcp)."
@@ -51,7 +56,6 @@ variable "postgres_admin_password" {
 locals {
   postgres_apis = var.postgres ? toset([
     "compute.googleapis.com",
-    "servicenetworking.googleapis.com",
     "sqladmin.googleapis.com",
   ]) : toset([])
 }
@@ -68,23 +72,12 @@ data "google_compute_network" "postgres" {
   depends_on = [google_project_service.postgres]
 }
 
-# The range Google's side of the peering hands addresses from. No address: Google
-# picks a free /16, so it cannot overlap the auto-mode subnets (10.128.0.0/9).
-resource "google_compute_global_address" "postgres" {
-  count         = var.postgres ? 1 : 0
-  name          = "${var.postgres_instance}-range"
-  purpose       = "VPC_PEERING"
-  address_type  = "INTERNAL"
-  prefix_length = 16
-  network       = data.google_compute_network.postgres[0].id
-}
-
-resource "google_service_networking_connection" "postgres" {
-  count                   = var.postgres ? 1 : 0
-  network                 = data.google_compute_network.postgres[0].id
-  service                 = "servicenetworking.googleapis.com"
-  reserved_peering_ranges = [google_compute_global_address.postgres[0].name]
-  depends_on              = [google_project_service.postgres]
+# The auto-mode default VPC has one subnet per region, each named "default".
+data "google_compute_subnetwork" "postgres" {
+  count      = var.postgres ? 1 : 0
+  name       = "default"
+  region     = var.region
+  depends_on = [google_project_service.postgres]
 }
 
 resource "google_sql_database_instance" "postgres" {
@@ -105,10 +98,12 @@ resource "google_sql_database_instance" "postgres" {
     deletion_protection_enabled = false
 
     ip_configuration {
-      ipv4_enabled                                  = false
-      private_network                               = data.google_compute_network.postgres[0].id
-      enable_private_path_for_google_cloud_services = true
-      ssl_mode                                      = "ENCRYPTED_ONLY"
+      ipv4_enabled = false
+      ssl_mode     = "ENCRYPTED_ONLY"
+      psc_config {
+        psc_enabled               = true
+        allowed_consumer_projects = [var.project_id]
+      }
     }
 
     backup_configuration {
@@ -121,9 +116,7 @@ resource "google_sql_database_instance" "postgres" {
     }
   }
 
-  # the instance's private address comes from the peering: made first, or the
-  # create fails NETWORK_NOT_PEERED
-  depends_on = [google_service_networking_connection.postgres]
+  depends_on = [google_project_service.postgres]
 }
 
 resource "google_sql_user" "postgres_admin" {
@@ -134,7 +127,30 @@ resource "google_sql_user" "postgres_admin" {
   password_wo_version = 1
 }
 
+# The endpoint the apps reach the instance at: an internal address in the
+# cluster's region, and the forwarding rule that joins it to the instance's
+# service attachment. The apps connect by this address (sslmode=require encrypts
+# without a hostname check, so no DNS zone is needed).
+resource "google_compute_address" "postgres" {
+  count        = var.postgres ? 1 : 0
+  name         = "${var.postgres_instance}-endpoint"
+  region       = var.region
+  address_type = "INTERNAL"
+  subnetwork   = data.google_compute_subnetwork.postgres[0].id
+}
+
+resource "google_compute_forwarding_rule" "postgres" {
+  count                   = var.postgres ? 1 : 0
+  name                    = "${var.postgres_instance}-endpoint"
+  region                  = var.region
+  network                 = data.google_compute_network.postgres[0].id
+  ip_address              = google_compute_address.postgres[0].id
+  load_balancing_scheme   = ""
+  target                  = google_sql_database_instance.postgres[0].psc_service_attachment_link
+  allow_psc_global_access = true
+}
+
 output "postgres_host" {
-  description = "The private address the apps reach the stack's Postgres at; empty when none was made."
-  value       = var.postgres ? google_sql_database_instance.postgres[0].private_ip_address : ""
+  description = "The address the apps reach the stack's Postgres at (its Private Service Connect endpoint); empty when none was made."
+  value       = var.postgres ? google_compute_address.postgres[0].address : ""
 }

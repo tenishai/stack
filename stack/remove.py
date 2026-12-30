@@ -63,19 +63,44 @@ def leftovers(stack: Stack, values: dict[str, str], stack_dir: Path) -> Leftover
 
 
 def state_names(state_file: Path, project: str, cluster: str) -> bool:
-    """Whether a terraform state file holds this project's cluster."""
+    """Whether a terraform state file holds this install: its project's cluster,
+    or, after a destroy that got part way (the cluster gone, the database
+    server's endpoint not), anything else of the project's. One Gojira per
+    project, so the project alone names the install."""
     try:
         state = json.loads(state_file.read_text())
     except (OSError, ValueError):
         return False
     for r in state.get("resources", []):
-        if r.get("type") != "google_container_cluster":
+        if r.get("mode") == "data":
             continue
         for inst in r.get("instances", []):
             a = inst.get("attributes") or {}
-            if a.get("project") == project and a.get("name") == cluster:
+            if a.get("project") != project:
+                continue
+            if r.get("type") != "google_container_cluster" or a.get("name") == cluster:
                 return True
     return False
+
+
+def state_resources(tf_dir: Path) -> list[str]:
+    """What terraform's state in `tf_dir` still holds, as addresses
+    (`google_sql_database_instance.postgres[0]`): after a destroy, anything
+    here is still in the project, whatever a sweep that never heard of it
+    says. Empty when there is no state."""
+    try:
+        state = json.loads((tf_dir / "terraform.tfstate").read_text())
+    except (OSError, ValueError):
+        return []
+    out: list[str] = []
+    for r in state.get("resources", []):
+        if r.get("mode") == "data":
+            continue
+        for inst in r.get("instances", []):
+            key = inst.get("index_key")
+            suffix = "" if key is None else (f"[{key}]" if isinstance(key, int) else f'["{key}"]')
+            out.append(f"{r.get('type')}.{r.get('name')}{suffix}")
+    return out
 
 
 def state_checkout(cache_root: Path, project: str, cluster: str) -> Path | None:
