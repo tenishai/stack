@@ -3,6 +3,10 @@
 ## What is it? 
 
 A UI application letting you install the tenish stack on Google Cloud: from an empty project.
+
+Want to try the suite on one machine first? Use [bento](https://github.com/tenishai/bento): one container, on a Mac or Linux.
+Working with an AI assistant? Have it follow [docs/install.md](docs/install.md).
+
 ## Quickstart
 
 ```bash
