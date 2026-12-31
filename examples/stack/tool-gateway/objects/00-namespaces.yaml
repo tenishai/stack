@@ -1,0 +1,17 @@
+# Two namespaces. tool-gateway holds the Gateway and the proxy the controller
+# runs for it. kobo-tools is where the room writes its route, backend and
+# policies; its label is what admits that route to the Gateway (10-gateway.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tool-gateway
+  labels:
+    app.kubernetes.io/name: tool-gateway
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kobo-tools
+  labels:
+    app.kubernetes.io/name: kobo-tools
+    tools-gateway: allowed

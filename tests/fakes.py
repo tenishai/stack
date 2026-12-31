@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from stack.clients import AppRow, ToolError, pods_summary
 
 
@@ -119,6 +121,8 @@ class FakeKubectl:
         self.exec_output = "org-config repo: done\nskills bucket: done\n"
         self.exec_fail: str | None = None   # set: every exec raises ToolError with this text
         self.exec_script: list[str] = []    # answers in order, before exec_output stands in
+        self.crds: set[str] = set()         # the kinds the cluster serves, as `<plural>.<group>`
+        self.unreachable = False            # set: the cluster does not answer
 
     def current_context(self):
         return "fake-context"
@@ -130,8 +134,8 @@ class FakeKubectl:
         return ns in self.ns_set
 
     def namespaces(self):
-        # the fake cluster is always reachable, so a reachable list, never None
-        return sorted(self.ns_set)
+        # the fake cluster is reachable unless a test says otherwise (unreachable)
+        return None if self.unreachable else sorted(self.ns_set)
 
     def secret_exists(self, ns, name):
         return (ns, name) in self.secrets
@@ -159,7 +163,21 @@ class FakeKubectl:
 
     def apply_file(self, path):
         self.applied.append(path)
+        if os.path.isdir(path):
+            # a folder of objects (the tool gateway's): in `calls` too, so a test
+            # reads its place among the other calls
+            self.calls.append(f"apply:{path}")
+            return "\n".join(f"object/{f} created" for f in sorted(os.listdir(path)))
         return "clusterrole.rbac.authorization.k8s.io/x created"
+
+    def delete_file(self, path):
+        if self.unreachable:
+            raise ToolError("kubectl delete -f failed: Unable to connect to the server")
+        self.calls.append(f"delete:{path}")
+        return ""
+
+    def crd_exists(self, name):
+        return name in self.crds
 
     def pods_ready(self, ns, image=""):
         """`pods_script[ns]`: per poll, the namespace's pods as (deleting, image,
@@ -338,9 +356,10 @@ class FakeGitHub:
 
 
 class FakeCrane:
-    def __init__(self, digests: dict[str, str] | None = None):
+    def __init__(self, digests: dict[str, str] | None = None, calls: list[str] | None = None):
         self.digests = digests or {}   # ref -> digest
         self.copied: list[tuple[str, str]] = []
+        self.calls = calls             # a list a test shares with another fake, for the order across both
         self.tags_by: dict[str, list[str]] = {}   # repo -> what `crane ls` prints
 
     def tags(self, repo):
@@ -357,7 +376,40 @@ class FakeCrane:
         if src not in self.digests:
             raise ToolError(f"{src}: manifest unknown")
         self.copied.append((src, dst))
+        if self.calls is not None:
+            self.calls.append(f"crane copy:{src}:{dst}")
         self.digests[dst] = self.digests[src]
+
+
+class FakeHelm:
+    """helm as the tool gateway step sees it: the releases that exist, by
+    (namespace, release), and every call in order. `calls` may be a list a
+    test shares with another fake, to read the order across both. The values
+    file is read while the call runs, since the installer removes it after."""
+
+    def __init__(self, calls: list[str] | None = None):
+        self.calls: list[str] = calls if calls is not None else []
+        self.releases: dict[tuple[str, str], dict[str, str]] = {}
+        self.values_seen: dict[str, str] = {}      # release -> the text of the values file it was given
+        self.values_paths: dict[str, str] = {}     # release -> where that file was
+        self.fail: str | None = None                # set: every call raises ToolError with this text
+
+    def upgrade_install(self, release, chart, version, namespace, values_file=None):
+        if self.fail:
+            raise ToolError(self.fail)
+        self.calls.append(f"helm upgrade:{release}:{chart}:{version}:{namespace}:"
+                          + ("values" if values_file else "no values"))
+        if values_file:
+            self.values_paths[release] = values_file
+            with open(values_file) as fh:
+                self.values_seen[release] = fh.read()
+        self.releases[(namespace, release)] = {"chart": chart, "version": version}
+
+    def uninstall(self, release, namespace):
+        if self.fail:
+            raise ToolError(self.fail)
+        self.calls.append(f"helm uninstall:{release}:{namespace}")
+        return self.releases.pop((namespace, release), None) is not None
 
 
 class FakeCabal:

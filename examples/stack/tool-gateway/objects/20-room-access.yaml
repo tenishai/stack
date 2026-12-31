@@ -1,0 +1,32 @@
+# What the room's account (kobo/kobo) may do in kobo-tools, and nowhere else:
+# keep one Secret of its own state, and write its route, its backend and its
+# policies. It holds nothing on the Gateway itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kobo-tool-gateway
+  namespace: kobo-tools
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, patch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaybackends, agentgatewaypolicies]
+    verbs: [get, list, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kobo-tool-gateway
+  namespace: kobo-tools
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kobo-tool-gateway
+subjects:
+  - kind: ServiceAccount
+    name: kobo
+    namespace: kobo

@@ -9,19 +9,25 @@ stack's to remove: the room publishes each agent's files to a registry
 room's two buckets. And `terraform destroy` only knows the cluster from the
 state beside it, which lives in the fetched Gojira release that made it, not
 in whichever release is newest on this machine.
+
+A third thing is the stack's when the file has a `tool_gateway:` block: the
+gateway is not a Gojira app, so Gojira's uninstall does not know it. Its
+objects and its helm releases are removed while the cluster still answers.
 """
 
 from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from stack import site as _site
-from stack.model import Stack
+from stack.clients import HelmClient, KubectlClient, ToolError
+from stack.model import Stack, ToolGateway
 
 STATE_FILE = Path("terraform") / "terraform.tfstate"
 BUCKET_KEYS = ("skills_bucket", "personas_bucket")
@@ -60,6 +66,56 @@ def leftovers(stack: Stack, values: dict[str, str], stack_dir: Path) -> Leftover
                     if name and name not in out.buckets:
                         out.buckets.append(name)
     return out
+
+
+def _first_line(exc: BaseException) -> str:
+    text = str(exc).strip()
+    return text.splitlines()[0] if text else exc.__class__.__name__
+
+
+def tool_gateway(gw: ToolGateway, stack_dir: Path, open_kubectl: Callable[[], KubectlClient],
+                 open_helm: Callable[[], HelmClient]) -> Iterator[str]:
+    """Remove what the `tool_gateway:` block installed, the reverse of its
+    install: the objects in its folder first (one that is not there is fine),
+    then each helm release, last installed first (a release that is not there
+    is fine). Yields one line per thing done. Nothing here stops a remove: a
+    cluster that does not answer, a missing tool or a refused delete is said
+    in one line and the rest goes on, since the cluster itself is usually
+    removed right after. The images it copied sit in the install's registry,
+    which Gojira's uninstall removes whole."""
+    try:
+        kubectl = open_kubectl()
+        answers = kubectl.namespaces() is not None
+    except ToolError as exc:
+        yield f"the tool gateway is left as it is: {_first_line(exc)}"
+        return
+    if not answers:
+        yield "the cluster does not answer, so the tool gateway is left to be removed with the cluster"
+        return
+    if gw.objects:
+        folder = Path(gw.objects).expanduser()
+        folder = folder if folder.is_absolute() else stack_dir / folder
+        if not folder.is_dir():
+            yield f"no folder {folder}, so the tool gateway's objects are not deleted"
+        else:
+            try:
+                kubectl.delete_file(str(folder))
+                yield f"deleted the tool gateway's objects ({gw.objects})"
+            except ToolError as exc:
+                yield f"the tool gateway's objects were not all deleted: {_first_line(exc)}"
+    try:
+        helm = open_helm()
+    except ToolError as exc:
+        yield f"the tool gateway's charts are left: {_first_line(exc)}"
+        return
+    for chart in reversed(gw.charts):
+        try:
+            gone = helm.uninstall(chart.release, gw.namespace)
+        except ToolError as exc:
+            yield f"the chart {chart.release} was not removed: {_first_line(exc)}"
+            continue
+        yield (f"removed the chart {chart.release} from {gw.namespace}" if gone
+               else f"no chart {chart.release} in {gw.namespace}")
 
 
 def state_names(state_file: Path, project: str, cluster: str) -> bool:

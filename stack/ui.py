@@ -32,7 +32,16 @@ from stack import preflight as _preflight
 from stack import remove as _remove
 from stack import runs as _runs
 from stack import site as _site
-from stack.clients import CraneCLI, GcloudCLI, GhCLI, KubectlCLI, PublicGitHub, ToolError, tool_env
+from stack.clients import (
+    CraneCLI,
+    GcloudCLI,
+    GhCLI,
+    HelmCLI,
+    KubectlCLI,
+    PublicGitHub,
+    ToolError,
+    tool_env,
+)
 from stack.model import Stack, reason
 from stack.profiles import Profile, Profiles
 from stack.steps import Door, newest_first, ref_parts
@@ -185,9 +194,12 @@ def environment(stack: Stack | None) -> str:
     return envs.pop() if len(envs) == 1 else ""
 
 
+GATEWAY_HEADING = "The tool gateway"
+
+
 def check_section(what: str, apps: list[str]) -> str:
     """The heading a check row sits under on the run page: the app it names,
-    GitHub, the cluster, or this machine (tools, sign-in)."""
+    GitHub, the cluster, the tool gateway, or this machine (tools, sign-in)."""
     name = what.split(":")[0]
     if name in apps:
         return name
@@ -195,13 +207,16 @@ def check_section(what: str, apps: list[str]) -> str:
         return "GitHub"
     if name == "Gojira":
         return "The cluster"
+    if name == _preflight.GATEWAY:
+        return GATEWAY_HEADING
     return "On this machine"
 
 
 def grouped_checks(checks: list[_preflight.Check], apps: list[str]) -> list[tuple[str, list[_preflight.Check]]]:
     """The rows under their headings, each heading once, in reading order:
-    this machine, GitHub, the cluster, then each app in the file's order."""
-    order = ["On this machine", "GitHub", "The cluster", *apps]
+    this machine, GitHub, the cluster, the tool gateway (installed before the
+    apps), then each app in the file's order."""
+    order = ["On this machine", "GitHub", "The cluster", GATEWAY_HEADING, *apps]
     groups: dict[str, list[_preflight.Check]] = {h: [] for h in order}
     for c in checks:
         groups.setdefault(check_section(c.what, apps), []).append(c)
@@ -547,6 +562,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
              perform: Callable = _runs.perform, preflight: Callable = _preflight.preflight,
              crane: Callable = CraneCLI, github: Callable = GhCLI, public: Callable = PublicGitHub,
              kubectl: Callable = KubectlCLI, gcloud: Callable = GcloudCLI,
+             helm: Callable = HelmCLI,
              fetch: Callable[[str, Path], None] = fetch_gojira,
              latest: Callable[[], str] | None = None) -> FastAPI:
     app = FastAPI(title="stack")
@@ -1345,7 +1361,8 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
     @app.post("/p/{name}/remove")
     def remove_install(name: str, request: Request, confirm: str = Form("")):
         """Remove everything this install made in its project, as a run: what only
-        the stack knows (the room's agent files in the registry, its buckets),
+        the stack knows (the room's agent files in the registry, its buckets, and
+        the tool gateway when the stack file has the block),
         then Gojira's own uninstall with --purge from the fetched release whose
         terraform state names the cluster, then that script's --check as the
         verdict. Confirmed by typing the cluster's name. Nothing on this machine
@@ -1383,6 +1400,7 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
         left = _remove.leftovers(stack, profile.values(), target.stack_file.parent)
         gc = gcloud(env=target.env)
         checkout = repo
+        gateway, context = stack.tool_gateway, stack.gojira.kube_context
 
         def work(run: _runs.Run):
             if tf_note:
@@ -1397,6 +1415,13 @@ def make_app(profiles_path: Path, runner: _runs.Runner | None = None,
                     run.add("info", f"no agent files under {left.bundle_registry}")
             for bucket in left.buckets:
                 run.add("info", f"deleted the bucket {bucket}" if gc.delete_bucket(bucket) else f"no bucket {bucket}")
+            if gateway is not None:
+                # not a Gojira app, so its uninstall below does not know it: removed
+                # here, on the install's own context, while the cluster still answers
+                for line in _remove.tool_gateway(gateway, target.stack_file.parent,
+                                                 lambda: kubectl(context=context, env=target.env),
+                                                 lambda: helm(context=context, env=target.env)):
+                    run.add("info", line)
             if not made_here:
                 run.add("warn", f"no terraform state on this machine names {cluster} in {project} (made elsewhere, or by "
                                 f"hand); Gojira's uninstall runs from {checkout} and the cluster may be left for you to delete")

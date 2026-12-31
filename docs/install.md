@@ -251,6 +251,85 @@ What people change day to day does not need this: groups, who is an admin, the
 models on offer and the runtime agents run on are set on the room's own admin
 pages and kept in its database.
 
+## The tool gateway (optional block)
+
+A stack file may carry one more top-level block, `tool_gateway:`. It installs
+agentgateway v1.8.1, a tool gateway that is not a Gojira app: two images, two
+helm charts and a folder of Kubernetes objects. The example stack files do not
+carry the block yet. They still install the first tool gateway, liminal, as an
+app. A file without the block installs nothing for it and never asks for helm.
+
+```yaml
+tool_gateway:
+  namespace: agentgateway-system
+  images:
+    - from: cr.agentgateway.dev/controller@sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813
+      to: agentgateway-controller:v1.8.1
+    - from: cr.agentgateway.dev/agentgateway@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+      to: agentgateway:v1.8.1
+  charts:
+    - release: agentgateway-crds
+      chart: oci://cr.agentgateway.dev/charts/agentgateway-crds
+      version: v1.8.1
+    - release: agentgateway
+      chart: oci://cr.agentgateway.dev/charts/agentgateway
+      version: v1.8.1
+      values: stack/tool-gateway/values.yaml
+  objects: stack/tool-gateway/objects
+  wait_for: tool-gateway
+```
+
+| Key | What it is for |
+|---|---|
+| `namespace` | Where the charts are installed. Default `agentgateway-system`. |
+| `images` | Images copied into the install's registry. `from` is the published image, by digest. `to` is its name and tag there. |
+| `charts` | Helm charts, installed in the order written. `release`, `chart` and `version` are required. |
+| `values` (on a chart) | A values file, relative to the stack file. `{org}`, `{project}`, `{region}` and `{cluster}` in it are filled. |
+| `objects` | A folder of Kubernetes objects, relative to the stack file, applied after the charts. |
+| `wait_for` | The namespace that must be running before the step is done. Leave it out to skip the wait. |
+
+The files the block names ship in
+[examples/stack/tool-gateway](../examples/stack/tool-gateway): the values file,
+and three object files (two namespaces, the Gateway with its one listener, and
+the Role that lets kobo write in its own gateway namespace). A key the block
+does not know is an error, so a typo is not read as a setting left out.
+
+It needs two things beyond the list in [Before you start](#before-you-start):
+
+- `helm` on this machine (`brew install helm`).
+- The Gateway API kinds (Gateway, HTTPRoute, GatewayClass) on the cluster. A
+  managed Autopilot cluster, which Install Gojira makes, has them.
+
+The images are copied from this machine with `crane`, so it must be able to
+write to the install's registry (`gcloud auth configure-docker <region>-docker.pkg.dev`).
+
+Check has rows for all of this under **The tool gateway**: the tools, the files,
+whether the cluster serves the Gateway API kinds, and whether the stack file and
+the config template agree. A template that sets `agentgateway_url` in a stack
+file with no block is a red row. A block that no template points at is an amber
+one: the gateway would run with nothing told to use it.
+
+To install it alone:
+
+```bash
+.venv/bin/stack install <file> tool-gateway --set project=… --set region=… --set cluster=…
+```
+
+A run of the whole file installs it too, after the cluster is registered and
+before the apps. The step, in order:
+
+1. Each image is copied into the install's registry and its digest is read
+   back. An image that is already there with that digest is not copied.
+2. Each chart is installed with `helm upgrade --install`, in the namespace the
+   block names, and helm waits for it to be ready.
+3. The objects folder is applied with `kubectl apply -f`.
+4. The run waits for the `wait_for` namespace.
+
+Running it again is safe: nothing is copied twice, and helm and kubectl change
+only what differs. That is also the upgrade: change the versions and digests in
+the block and the values file, then install it again. `stack upgrade` and
+`stack config` do not take `tool-gateway`, and say so.
+
 ## Removing it
 
 On the install's page, under History, **Remove this install**: type the
@@ -259,7 +338,9 @@ the room's agent files in the registry and its buckets go first (the two
 things only the stack knows), then Gojira's own uninstall with `--purge`
 removes the apps with their identities and data, the agents the room made,
 Gojira, the cluster, the identity pool and the image registry, and ends with
-a sweep of the project that lists anything still there. The project itself,
+a sweep of the project that lists anything still there. When the stack file has
+a `tool_gateway:` block, its objects and its helm releases are removed in the
+first part too, while the cluster still answers. The project itself,
 the services it has turned on, and anything else in it stay. Then **Remove
 profile** forgets the install on this machine.
 

@@ -1,0 +1,42 @@
+# The tool gateway agents call: http://tools.tool-gateway.svc.cluster.local:8080
+# The parameters make its Service a ClusterIP, so it is reached from inside the
+# cluster only. The Gateway has one listener, open to labelled namespaces only.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: tools
+  namespace: tool-gateway
+spec:
+  service:
+    metadata:
+      annotations:
+        # Kept beside the type below: on GKE, a Service that ever became a
+        # LoadBalancer would get an internal address.
+        networking.gke.io/load-balancer-type: Internal
+    spec:
+      type: ClusterIP
+---
+# The room does not own this Gateway and never changes it. It attaches one
+# HTTPRoute from kobo-tools, the only namespace the listener admits.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: tools
+  namespace: tool-gateway
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: tools
+  listeners:
+    - name: internal
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              tools-gateway: allowed

@@ -28,6 +28,12 @@ kubectl; they are never logged. `generate:` values are made once and kept in
 a 600 file beside the stack file so a rerun reuses them (a second run must not
 rotate a key the running app already holds).
 
+A stack file with a `tool_gateway:` block has one piece that is not an app and
+is installed before the apps (`install_tool_gateway`): images copied into the
+install's registry by digest (crane), helm charts in the order written, a
+folder of objects applied with kubectl, then the pods of one namespace ready.
+Its name where apps are named is `tool-gateway`.
+
 `stack upgrade` (stack#12) converges a changed stack file onto a running
 install, one image app at a time: copy the release image into the install
 registry if its digest isn't there (crane, from `releases:`), land the
@@ -69,12 +75,13 @@ from stack.clients import (
     CraneClient,
     GitHubClient,
     GojiraClient,
+    HelmClient,
     KubectlClient,
     ToolError,
     UpgradeUnsupported,
     merge_refused,
 )
-from stack.model import App, Source, Stack
+from stack.model import TOOL_GATEWAY, App, Source, Stack
 
 log = logging.getLogger("stack")
 
@@ -120,7 +127,8 @@ class Clients:
     kubectl: KubectlClient
     github: GitHubClient
     cabal: CabalClient | None = None  # set once cabal is up and logged in
-    crane: CraneClient | None = None  # upgrades only; install never copies images
+    crane: CraneClient | None = None  # resolves releases and copies images
+    helm: HelmClient | None = None    # only for a stack file with a tool_gateway: block
 
 
 @dataclass
@@ -266,6 +274,22 @@ def config_change(live: str, wanted: str) -> ConfigChange:
     return out
 
 
+def refuse_piece(stack: Stack, action: str, names: list[str]) -> None:
+    """`tool-gateway` among the names: fine for install when the file has the
+    block, and a sentence otherwise. The piece has no upgrade and no config of
+    its own: its block names every version, and installing it again is both."""
+    if TOOL_GATEWAY not in names:
+        return
+    if stack.tool_gateway is None:
+        raise ToolError(f"the stack file has no tool_gateway: block, so there is no {TOOL_GATEWAY} to {action}")
+    if action == "upgrade":
+        raise ToolError(f"{TOOL_GATEWAY} is not upgraded with `stack upgrade`: change the versions in the "
+                        f"tool_gateway: block, then run `stack install <file> {TOOL_GATEWAY}`")
+    if action == "config":
+        raise ToolError(f"{TOOL_GATEWAY} has no config file to write again: change the tool_gateway: block or "
+                        f"its values file, then run `stack install <file> {TOOL_GATEWAY}`")
+
+
 class Installer:
     def __init__(self, stack: Stack, clients: Clients, opts: Options):
         self.stack, self.c, self.o = stack, clients, opts
@@ -280,15 +304,21 @@ class Installer:
     def install(self, names: list[str] | None = None) -> Report:
         """Every app in the file's order, or only the named ones (still in the
         file's order): adding one app to a live install must not rewrite the
-        others' deploy repos from whatever their upstream clones hold today."""
+        others' deploy repos from whatever their upstream clones hold today.
+        The tool gateway, when the file has the block, goes in before the apps:
+        on a run of the whole file, or when `tool-gateway` is among the names."""
         say = self.o.say
         names = names or []
         self._named = set(names)
-        unknown = sorted(set(names) - {a.name for a in self.stack.apps})
+        refuse_piece(self.stack, "install", names)
+        unknown = sorted(set(names) - {a.name for a in self.stack.apps} - {TOOL_GATEWAY})
         if unknown:
             raise ToolError(f"not in the stack file: {', '.join(unknown)}")
         say("== cluster")
         self.register_cluster()
+        if self.stack.tool_gateway is not None and (not names or TOOL_GATEWAY in names):
+            say("== tool gateway")
+            self.install_tool_gateway()
         for app in self.stack.apps:
             if names and app.name not in names:
                 continue
@@ -312,6 +342,87 @@ class Installer:
             return
         self.c.gojira.register_cluster(cl.name, cl.gcp_project, cl.location, cl.gke_cluster, cl.ar_repo)
         self.report.note(f"cluster {cl.name} registered (new)", self.o.say)
+
+    # --- the tool gateway: not an app ----------------------------------------
+
+    def install_tool_gateway(self) -> None:
+        """The stack file's `tool_gateway:` block, in its order: each image
+        copied into the install's registry by digest, each chart installed
+        with helm, the folder of objects applied, then the pods of the
+        `wait_for` namespace ready. Safe to run again: an image already there
+        is not copied, and helm and kubectl apply change only what differs.
+        A changed block run again is the upgrade."""
+        gw = self.stack.tool_gateway
+        if gw is None:
+            raise ToolError("the stack file has no tool_gateway: block")
+        say, who = self.o.say, "tool gateway"
+        if self.c.helm is None:
+            raise ToolError(f"{who}: its charts are installed with helm, and none is configured")
+        if gw.images and self.c.crane is None:
+            raise ToolError(f"{who}: its images are copied with crane, and none is configured")
+        for image in gw.images:
+            assert self.c.crane is not None
+            dst, want = f"{self.stack.cluster.ar_repo}/{image.to}", image.digest
+            try:
+                have = self.c.crane.digest(dst)
+            except ToolError:
+                have = ""            # not in the install's registry yet
+            if have == want:
+                self.report.note(f"{who}: {image.to} is in the install registry ({want[:19]}…)", say)
+                continue
+            self.o.now(f"{who}: copying {image.to} into the install registry")
+            self.c.crane.copy(image.source, dst)
+            self.o.now("")
+            got = self.c.crane.digest(dst)
+            if got != want:
+                raise ToolError(f"{who}: {dst} holds {got[:19]}… after the copy, and the stack file names "
+                                f"{want[:19]}…")
+            self.report.note(f"{who}: copied {image.to} into the install registry ({want[:19]}…)", say)
+        for chart in gw.charts:
+            values = self._gateway_values(chart.values) if chart.values else None
+            self.o.now(f"{who}: helm is installing {chart.release} {chart.version} and waits until it is ready")
+            try:
+                self.c.helm.upgrade_install(chart.release, chart.chart, chart.version, gw.namespace, values)
+            except ToolError as exc:
+                raise ToolError(f"{who}: chart {chart.release}: {exc}") from None
+            finally:
+                self.o.now("")
+                if values:
+                    os.unlink(values)
+            self.report.note(f"{who}: chart {chart.release} {chart.version} is installed in {gw.namespace}"
+                             + (f" (values from {chart.values})" if chart.values else ""), say)
+        if gw.objects:
+            folder = self._beside_stack(gw.objects)
+            if not folder.is_dir():
+                raise ToolError(f"{who}: the objects folder {gw.objects} is not at {folder}")
+            out = self.c.kubectl.apply_file(str(folder))
+            count = len([ln for ln in out.splitlines() if ln.strip()])
+            self.report.note(f"{who}: applied {gw.objects}" + (f" ({count} objects)" if count else ""), say)
+        if gw.wait_for:
+            self.wait_pods(gw.wait_for, who)
+
+    def _beside_stack(self, rel: str) -> Path:
+        """A path the stack file names, relative to the stack file."""
+        p = Path(rel).expanduser()
+        return p if p.is_absolute() else self.o.stack_dir / p
+
+    def _gateway_values(self, rel: str) -> str:
+        """A chart's values file with `{org}`, `{project}`, `{region}` and
+        `{cluster}` filled, written to a temp file only this user can read;
+        the caller removes it. A token with no value stops the run and names
+        it. Nothing from the file is said."""
+        from stack.site import fill
+
+        path = self._beside_stack(rel)
+        if not path.is_file():
+            raise ToolError(f"tool gateway: the values file {rel} is not at {path}")
+        try:
+            text = fill(path.read_text(), self.o.values, allow=())
+        except ValueError as exc:
+            raise ToolError(f"tool gateway: {rel}: {exc}") from None
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+            f.write(text)
+        return f.name
 
     # --- one app ------------------------------------------------------------
 
@@ -826,6 +937,7 @@ class Installer:
         that exists alone, so a setting changed in the template reached a
         running install only by hand."""
         names = names or []
+        refuse_piece(self.stack, "config", names)
         unknown = sorted(set(names) - {a.name for a in self.stack.apps})
         if unknown:
             raise ToolError(f"not in the stack file: {', '.join(unknown)}")
@@ -986,17 +1098,22 @@ class Installer:
             time.sleep(self.o.poll_seconds)
 
     def wait_ready(self, app: App) -> None:
+        self.wait_pods(app.namespace, app.name)
+
+    def wait_pods(self, namespace: str, who: str) -> None:
+        """Until every pod in `namespace` is ready, and there is at least one;
+        `who` is the name the lines carry (an app, or the tool gateway)."""
         since = time.monotonic()
         deadline = since + self.o.rollout_seconds
         while True:
-            ready, total = self.c.kubectl.pods_ready(app.namespace)
+            ready, total = self.c.kubectl.pods_ready(namespace)
             if total and ready == total:
                 self.o.now("")
-                self.report.note(f"{app.name}: {ready}/{total} pods ready", self.o.say)
+                self.report.note(f"{who}: {ready}/{total} pods ready", self.o.say)
                 return
-            self._waiting(f"{app.name}: {ready}/{total} pods ready", since)
+            self._waiting(f"{who}: {ready}/{total} pods ready", since)
             if time.monotonic() > deadline:
-                raise ToolError(f"{app.name}: {ready}/{total} pods ready after {self.o.rollout_seconds:.0f}s")
+                raise ToolError(f"{who}: {ready}/{total} pods ready after {self.o.rollout_seconds:.0f}s")
             time.sleep(self.o.poll_seconds)
 
     def bootstrap_cabal(self, app: App) -> None:
@@ -1042,6 +1159,7 @@ class Installer:
         wants exactly one app. Without it, each app goes to what the file
         pins, or to the newest release when it pins nothing."""
         say = self.o.say
+        refuse_piece(self.stack, "upgrade", names)
         unknown = sorted(set(names) - {a.name for a in self.stack.apps})
         if unknown:
             raise ToolError(f"not in the stack file: {', '.join(unknown)}")

@@ -1,4 +1,5 @@
-"""The four hands the installer uses: Gojira's API, kubectl, gh and gcloud.
+"""The hands the installer uses: Gojira's API, kubectl, gh and gcloud, with
+crane for images and helm for the charts of the tool gateway.
 
 Each is a small class over the real tool with the handful of calls the steps
 need, and a Protocol so tests run the steps against fakes (tests/fakes.py).
@@ -297,6 +298,8 @@ class KubectlClient(Protocol):
     def configmap_value(self, ns: str, name: str, key: str) -> str: ...
     def apply_configmap(self, ns: str, name: str, data: dict[str, str]) -> None: ...
     def apply_file(self, path: str) -> str: ...
+    def delete_file(self, path: str) -> str: ...
+    def crd_exists(self, name: str) -> bool: ...
     def pods_ready(self, ns: str, image: str = "") -> tuple[int, int]: ...
     def logs_grep(self, ns: str, deploy: str, pattern: str, since: str = "10m") -> str | None: ...
     def deployed_image(self, ns: str, deploy: str) -> str: ...
@@ -428,7 +431,20 @@ class KubectlCLI:
         self._k("apply", "-f", "-", stdin=json.dumps(doc))
 
     def apply_file(self, path) -> str:
+        """`kubectl apply -f <path>`: one file, or a folder (every .yaml, .yml
+        and .json file in it, in name order, not its subfolders)."""
         return self._k("apply", "-f", path).strip()
+
+    def delete_file(self, path) -> str:
+        """Delete what a file or a folder of files names. An object that is not
+        there is not an error. kubectl waits for each delete to finish, for two
+        minutes at most; the wrapper waits a little longer than kubectl."""
+        return self._k("delete", "-f", path, "--ignore-not-found", "--timeout=120s", timeout=150).strip()
+
+    def crd_exists(self, name) -> bool:
+        """Whether the cluster serves this kind (`<plural>.<group>`)."""
+        return subprocess.run([*self._base, "get", "crd", name], capture_output=True, timeout=60,
+                              env=self._env).returncode == 0
 
     def pods_ready(self, ns, image: str = "") -> tuple[int, int]:
         out = self._k("-n", ns, "get", "pods", "-o",
@@ -946,6 +962,53 @@ class CraneCLI:
 
     def tags(self, repo) -> list[str]:
         return _run(["crane", "ls", repo], env=self._env).split()
+
+
+# --- helm (charts of a piece that is not a Gojira app) ------------------------
+
+
+class HelmClient(Protocol):
+    def upgrade_install(self, release: str, chart: str, version: str, namespace: str,
+                        values_file: str | None = None) -> None: ...
+    def uninstall(self, release: str, namespace: str) -> bool: ...
+
+
+class HelmCLI:
+    """helm, for the charts the stack file's `tool_gateway:` block names. Every
+    call carries the install's kube context and the environment kubectl gets,
+    so it cannot act on whichever cluster the shell points at."""
+
+    WAIT = "10m0s"   # how long helm waits for a chart's pods; the wrapper waits a little longer
+
+    def __init__(self, context: str = "", env: dict[str, str] | None = None):
+        self._env = tool_env(env)
+        if not shutil.which("helm"):
+            raise ToolError("helm is not on PATH (brew install helm); the tool gateway's charts are installed with it")
+        self._base = ["helm", *(["--kube-context", context] if context else [])]
+
+    def upgrade_install(self, release, chart, version, namespace, values_file=None) -> None:
+        """Install the chart, or bring a release that is there to this version
+        and these values, and wait until its pods are ready. The values file is
+        read by helm from the path; nothing in it is put on the command line."""
+        args = [*self._base, "upgrade", "--install", release, chart, "--version", version,
+                "-n", namespace, "--create-namespace"]
+        if values_file:
+            args += ["-f", values_file]
+        _run([*args, "--wait", "--timeout", self.WAIT], timeout=630, env=self._env)
+
+    def uninstall(self, release, namespace) -> bool:
+        """Remove the release. False when there was no such release, which is
+        not an error: a second run finds nothing to do."""
+        args = [*self._base, "uninstall", release, "-n", namespace]
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=330, env=self._env)
+        except subprocess.TimeoutExpired:
+            raise ToolError(f"helm uninstall {release} did not answer in 330s") from None
+        if proc.returncode == 0:
+            return True
+        if "release: not found" in proc.stderr.lower():
+            return False
+        raise ToolError(f"helm uninstall {release} failed: {proc.stderr.strip()[:400]}")
 
 
 # --- cabal (over HTTP, against a port-forward) ------------------------------

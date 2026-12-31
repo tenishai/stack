@@ -7,6 +7,7 @@
     stack config examples/stack.yaml [app …] [--write]  # a config file against its template; --write writes it
     stack env examples/stack.yaml --env-file gojira.env --set org=… --set project=… \
         --set region=… --set cluster=…                 # write Gojira's values file from the four
+    stack install stack.yaml tool-gateway              # only the file's tool_gateway: block (needs helm)
     stack ui                                           # the same, behind buttons on localhost
 
 A stack file may carry the tokens {org} {project} {region} {cluster}
@@ -55,7 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--gojira-repo", default="", help="a Gojira checkout; its gojira.env.example starts a new file")
     s = sub.choices["install"]
     s.add_argument("--env-file", default="", help="the install's gojira.env (a template naming the GitHub App reads it)")
-    s.add_argument("apps", nargs="*", help="install only these apps (default: every app in the file)")
+    s.add_argument("apps", nargs="*", help="install only these apps (default: every app in the file); "
+                                           "tool-gateway is the file's tool_gateway: block")
     s.add_argument("--merge-setup-prs", action="store_true",
                    help="merge every setup PR yourself (a first install of repos you own)")
     s.add_argument("--repos", default="", help="directory holding clones of the apps' repos")

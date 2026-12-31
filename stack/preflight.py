@@ -28,6 +28,11 @@ from stack.model import Stack
 from stack.runs import Target, open_gojira
 from stack.steps import DIGEST, ref_parts
 
+# What every row about the tool gateway starts with: the Check page files those
+# rows under a heading of their own (ui.check_section).
+GATEWAY = "tool gateway"
+GATEWAY_CRD = "gateways.gateway.networking.k8s.io"
+
 
 @dataclass
 class Check:
@@ -74,19 +79,48 @@ def check_files(stack: Stack, target: Target) -> list[Check]:
             path = target.repo_root / app.repo.split("/")[1] / f
             out.append(Check(f"{app.name}: {f}", "ok") if path.exists()
                        else Check(f"{app.name}: {f}", "ok", f"no clone under {target.repo_root}; read from {app.repo} on GitHub"))
+    gw = stack.tool_gateway
+    if gw is not None:
+        # The tool gateway's own files, relative to the stack file. Install does
+        # not pause for these: a missing one is a stop, so it is a fail here.
+        for chart in gw.charts:
+            if not chart.values:
+                continue
+            path = _beside(base, chart.values)
+            what = f"{GATEWAY}: values {chart.values}"
+            out.append(Check(what, "ok", f"for the chart {chart.release}") if path.is_file()
+                       else Check(what, "fail", f"no such file: {path}"))
+        if gw.objects:
+            path = _beside(base, gw.objects)
+            what = f"{GATEWAY}: objects {gw.objects}"
+            if not path.is_dir():
+                out.append(Check(what, "fail", f"no such folder: {path}"))
+            else:
+                found = sorted(f.name for f in path.iterdir() if f.is_file() and f.suffix in (".yaml", ".yml"))
+                out.append(Check(what, "ok", f"{len(found)} file{'s' if len(found) != 1 else ''}: {', '.join(found)}")
+                           if found else Check(what, "fail", f"{path} holds no .yaml file, so there is nothing to apply"))
     return out
+
+
+def _beside(base: Path, rel: str) -> Path:
+    """A path the stack file names, relative to the stack file."""
+    p = Path(rel).expanduser()
+    return p if p.is_absolute() else base / p
 
 
 def check_tools(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = []
     needed = ["kubectl", "gh"] if stack.github else ["kubectl"]   # github: false reads public files over HTTPS
-    if any(a.image for a in stack.apps):
+    if any(a.image for a in stack.apps) or stack.tool_gateway is not None:
         needed.append("crane")
+    if stack.tool_gateway is not None:
+        needed.append("helm")     # only a file with a tool_gateway: block asks for it
+    why = {"crane": " (brew install crane); releases are resolved and copied with it",
+           "helm": " (brew install helm); the tool gateway's charts are installed with it"}
     for tool in needed:
         path = which(tool)
         out.append(Check(tool, "ok", path or "") if path
-                   else Check(tool, "fail", f"{tool} is not on PATH"
-                              + (" (brew install crane); releases are resolved and copied with it" if tool == "crane" else "")))
+                   else Check(tool, "fail", f"{tool} is not on PATH" + why.get(tool, "")))
     return out
 
 
@@ -148,6 +182,40 @@ def check_settings(stack: Stack, target: Target) -> list[Check]:
             out.append(Check(what, "ok", f"every setting is in its config; {app} reads no repository at start "
                                          "(kobo 0.3.139 and later)"))
     return out
+
+
+def check_tool_gateway_settings(stack: Stack, target: Target) -> list[Check]:
+    """The stack file and the config templates must agree about the tool
+    gateway. A template that sets `agentgateway_url` points its app at a
+    gateway; the file's `tool_gateway:` block is what installs one. A config
+    that names a gateway the file does not install is a fail, and the one row
+    here a file without the block can get. A block that no config points at
+    is a warn: the gateway would run with nothing told to use it."""
+    named = [app for app, doc in _template_docs(stack, target) if doc.get("agentgateway_url")]
+    what = f"{GATEWAY}: settings"
+    if stack.tool_gateway is None:
+        if not named:
+            return []
+        return [Check(what, "fail", f"{' and '.join(named)}'s config names a tool gateway (agentgateway_url) that "
+                                    "the stack file does not install. Add a tool_gateway: block to the stack "
+                                    "file, or take the setting out of the template")]
+    if not named:
+        return [Check(what, "warn", "the stack file installs a tool gateway, and no config template sets "
+                                    "agentgateway_url: nothing is told to use it yet")]
+    return [Check(what, "ok", f"{' and '.join(named)}'s config points at it (agentgateway_url)")]
+
+
+def check_gateway_api(stack: Stack, kubectl: KubectlClient) -> list[Check]:
+    """The tool gateway is a Gateway object, and its charts do not bring that
+    kind: the cluster must serve it already. Asked only of a file with the
+    block, on a cluster that answers."""
+    if stack.tool_gateway is None:
+        return []
+    what = f"{GATEWAY}: Gateway API"
+    if kubectl.crd_exists(GATEWAY_CRD):
+        return [Check(what, "ok", "the cluster serves the Gateway API kinds")]
+    return [Check(what, "fail", "this cluster does not serve the Gateway API kinds the tool gateway needs; "
+                                "a managed Autopilot cluster has them")]
 
 
 def check_skills(stack: Stack, target: Target, github: GitHubClient) -> list[Check]:
@@ -367,7 +435,7 @@ def _app_pem_in(env_file: Path | None) -> str:
 
 def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
     out = (check_tools(stack, target, which) + check_files(stack, target) + check_sign_in(stack, target)
-           + check_settings(stack, target))
+           + check_settings(stack, target) + check_tool_gateway_settings(stack, target))
     try:
         gh = github_for(stack, target.env)
         out += check_github(stack, gh)
@@ -404,6 +472,7 @@ def preflight(stack: Stack, target: Target, which: Callable[[str], str | None] =
         return out
     try:
         out.append(Check("Gojira", "ok", f"context {kubectl.current_context()}, {gojira.url}"))
+        out += check_gateway_api(stack, kubectl)
         out += check_cluster(stack, kubectl, gojira)
     finally:
         gojira.close()
