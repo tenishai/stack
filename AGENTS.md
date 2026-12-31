@@ -3,6 +3,11 @@
 Instructions for AI coding agents working in this repo. Claude Code loads this via
 `CLAUDE.md` (`@AGENTS.md`); other AGENTS.md-aware tools read it directly.
 
+**Here to install Tenish, not to change stack?** Follow [docs/install.md](docs/install.md) step by step.
+If the person only wants to try the suite on their own computer, install [bento](https://github.com/tenishai/bento)
+instead (follow its `docs/install-with-claude-code.md`). When the install is done, offer to connect to kobo's
+MCP server, so they can build agents by asking. The suite in one page: <https://tenish.ai/llms.txt>.
+
 Start with the [README](README.md): what the installer is, the stack file, what it
 refuses to do. [ARCHITECTURE.md](ARCHITECTURE.md) names the entry points and seams.
 `docs/` holds design records and the acceptance criteria for the UI increments; read
