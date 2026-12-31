@@ -27,13 +27,14 @@ from pathlib import Path
 from stack.clients import (
     CraneCLI,
     CraneClient,
+    HelmCLI,
     HttpCabal,
     HttpGojira,
     KubectlCLI,
     ToolError,
     github_for,
 )
-from stack.model import App, Stack, reason
+from stack.model import TOOL_GATEWAY, App, Stack, reason
 from stack.steps import (
     DIGEST,
     IMAGE_LINE,
@@ -41,6 +42,7 @@ from stack.steps import (
     Installer,
     Options,
     Report,
+    refuse_piece,
     version_tags,
 )
 
@@ -119,6 +121,8 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
         stack = Stack.load(target.stack_file, target.values)
     except ValueError as exc:
         raise ToolError(f"{target.stack_file}: {reason(exc)}") from None
+    # `tool-gateway` named where it cannot be: a sentence before anything is opened
+    refuse_piece(stack, action, apps)
     try:
         kubectl, gojira = open_gojira(stack, target, say)
     except ToolError as exc:
@@ -146,7 +150,12 @@ def perform(target: Target, action: str, apps: list[str], *, merge_setup_prs: bo
         if cabal_app is not None:
             ns, svc, port = cabal_app.namespace, f"svc/{cabal_app.name}", target.cabal_port
             cabal = HttpCabal(f"http://127.0.0.1:{port}", forward=lambda: kubectl.port_forward(ns, svc, port, 80))
-        clients = Clients(gojira=gojira, kubectl=kubectl, github=github_for(stack, env), cabal=cabal, crane=CraneCLI(env))
+        # helm only when this run installs the tool gateway: a file without the
+        # block, or a run of named apps, never needs it on the machine
+        helm = (HelmCLI(stack.gojira.kube_context, env=env)
+                if stack.tool_gateway is not None and (not apps or TOOL_GATEWAY in apps) else None)
+        clients = Clients(gojira=gojira, kubectl=kubectl, github=github_for(stack, env), cabal=cabal,
+                          crane=CraneCLI(env), helm=helm)
         opts = Options(stack_dir=target.stack_file.parent, repo_root=target.repo_root,
                        merge_setup_prs=merge_setup_prs, say=say, now=now_cb, on_pause=pause_cb, on_resume=resume_cb,
                        values=target.values, env_file=target.env_file)

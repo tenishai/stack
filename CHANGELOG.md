@@ -27,6 +27,20 @@ releases yet; everything is under Unreleased.
 
 ### Added
 
+- **A `tool_gateway:` block: a tool gateway that is not a Gojira app.** A stack file may
+  name one piece that Gojira does not deploy: images copied into the install's registry
+  by digest, helm charts installed in the order written (a values file is filled with
+  the four values first), a folder of Kubernetes objects applied with `kubectl apply -f`,
+  and a namespace to wait for. The run installs it after the cluster is registered and
+  before the apps; `stack install <file> tool-gateway` installs it alone, and installing
+  it again after changing the block is the upgrade. helm is a new hand, asked for only
+  when the file has the block, and it always acts on the install's kube context. Check
+  gains rows under "The tool gateway" (helm and crane, the files, the Gateway API kinds
+  on the cluster, and whether the stack file and the config template agree), and Remove
+  deletes the objects and the helm releases before Gojira's uninstall runs. A key the
+  block does not know is an error. Example files are in `examples/stack/tool-gateway/`.
+  The example stack files do not carry the block yet and still install the first gateway.
+
 - **`stack config`: a config file written again from its template.** Install leaves a
   Secret that exists alone, so a setting changed in a template reached a running install
   only when someone edited the Secret by hand. `stack config <file> [app…]` fills each

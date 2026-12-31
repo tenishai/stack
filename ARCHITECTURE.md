@@ -22,8 +22,13 @@ file says otherwise.
   create Secrets from the named sources, mint cabal tokens, dispatch, settle.
   `upgrade` mirrors an image (crane), lands the pin (PR or push per
   `upgrade_gate`), waits for the roll.
+  `install_tool_gateway` installs the one piece that is not an app, when the
+  file has a `tool_gateway:` block: images by digest, helm charts, a folder of
+  objects. Named `tool-gateway` where apps are named.
 - `stack/clients.py` — the four hands behind interfaces: `GojiraAPI`, `Kubectl`,
-  `GhCLI`, `CblCLI` (opens its own port-forward on demand), plus `CraneCLI`;
+  `GhCLI`, `CblCLI` (opens its own port-forward on demand), plus `CraneCLI`
+  and `HelmCLI` (the charts of an optional `tool_gateway:` block, always on
+  the install's kube context);
   `PublicGitHub` reads public upstream files anonymously for a stack file that
   says `github: false` (the trial recipe), and refuses every write.
   `tests/fakes.py` stands in for all of them.

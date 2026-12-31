@@ -28,7 +28,11 @@ import shlex
 from pathlib import Path
 from typing import Literal, cast
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# The name the tool gateway piece answers to where apps are named
+# (`stack install <file> tool-gateway`). No app may carry it.
+TOOL_GATEWAY = "tool-gateway"
 
 DNS_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 SOURCE = re.compile(r"^(file|generate|template|cabal-token|literal):(.+)$|^gojira-token$")
@@ -318,6 +322,108 @@ class Gojira(BaseModel):
     version: str = ""
 
 
+def _only_keys(cls: type[BaseModel], data: object, where: str) -> object:
+    """A key the block does not know is an error that names it and the keys
+    there are. Read without this, a typo was a setting left out in silence."""
+    if not isinstance(data, dict):
+        return data
+    known = {f.alias or name for name, f in cls.model_fields.items()}
+    unknown = sorted(str(k) for k in data if k not in known and k not in cls.model_fields)
+    if unknown:
+        raise ValueError(f"{where} has no key {', '.join(unknown)}; its keys are {', '.join(sorted(known))}")
+    return data
+
+
+class GatewayImage(BaseModel):
+    """One image of the tool gateway: where it is published, by digest, and
+    the name and tag it gets in the install's registry (`cluster.ar_repo`)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    source: str = Field(alias="from")
+    to: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keys(cls, data):
+        return _only_keys(cls, data, "tool_gateway.images")
+
+    @field_validator("source")
+    @classmethod
+    def _by_digest(cls, v: str) -> str:
+        if not re.search(r"@sha256:[0-9a-f]{64}$", v):
+            raise ValueError(f"from: {v} names no digest; write the image as <repo>@sha256:<digest>, "
+                             "so the copy is the bytes the file names")
+        return v
+
+    @field_validator("to")
+    @classmethod
+    def _name_and_tag(cls, v: str) -> str:
+        name, _, tag = v.partition(":")
+        if "@" in v or "/" in v or not name or not tag or ":" in tag:
+            raise ValueError(f"to: {v} must be a name and a tag (agentgateway:v1.8.1) with no registry and no "
+                             "digest; the installer puts it in the install's registry")
+        return v
+
+    @property
+    def digest(self) -> str:
+        """The `sha256:…` that `from:` names."""
+        return self.source.rpartition("@")[2]
+
+
+class GatewayChart(BaseModel):
+    """One helm chart of the tool gateway. `values:` is a file relative to the
+    stack file; the installer fills `{org}`, `{project}`, `{region}` and
+    `{cluster}` in it before helm reads it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    release: str = Field(min_length=1)
+    chart: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    values: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keys(cls, data):
+        return _only_keys(cls, data, "tool_gateway.charts")
+
+
+class ToolGateway(BaseModel):
+    """The tool gateway, a piece that is not a Gojira app: images copied into
+    the install's registry by digest, helm charts installed in the order
+    written, a folder of Kubernetes objects applied after them, and a
+    namespace whose pods must be ready before the step is done. The file
+    names every version; the installer knows none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    namespace: str = Field(default="agentgateway-system", min_length=1)   # where the charts go
+    images: list[GatewayImage] = []
+    charts: list[GatewayChart]
+    objects: str = ""       # a folder relative to the stack file, applied with kubectl apply -f
+    wait_for: str = ""      # the namespace whose pods must be ready; empty skips the wait
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keys(cls, data):
+        return _only_keys(cls, data, "tool_gateway")
+
+    @field_validator("charts")
+    @classmethod
+    def _a_chart(cls, v: list[GatewayChart]) -> list[GatewayChart]:
+        if not v:
+            raise ValueError("charts: names no chart; the tool gateway is installed from at least one")
+        return v
+
+    @model_validator(mode="after")
+    def _one_of_each(self):
+        for what, names in (("release", [c.release for c in self.charts]), ("image", [i.to for i in self.images])):
+            if len(names) != len(set(names)):
+                raise ValueError(f"two entries share a {what}: {names}")
+        return self
+
+
 def reason(exc: BaseException) -> str:
     """One sentence saying why a stack file did not read. A pydantic error's
     first line is a count ("1 validation error for Stack"); the reason is on the
@@ -349,12 +455,19 @@ class Stack(BaseModel):
     # from their public repos, and Gojira is installed without a GitHub App
     # (Gojira v1.9.0 and later). The trial recipe, examples/stack-trial.yaml.
     github: bool = True
+    # The tool gateway (agentgateway), when the install has one: not a Gojira
+    # app but two images, helm charts and a folder of objects (ToolGateway).
+    # Absent, nothing is installed for it and helm is never asked for.
+    tool_gateway: ToolGateway | None = None
 
     @model_validator(mode="after")
     def _order(self):
         names = [a.name for a in self.apps]
         if len(names) != len(set(names)):
             raise ValueError(f"duplicate app names: {names}")
+        if TOOL_GATEWAY in names:
+            raise ValueError(f"an app may not be named {TOOL_GATEWAY}: that name is the tool_gateway: block's "
+                             f"(`stack install <file> {TOOL_GATEWAY}`)")
         if not self.github:
             for a in self.apps:
                 if not a.from_contract:

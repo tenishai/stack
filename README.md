@@ -93,6 +93,11 @@ same rule for when it runs as `setup:`, and an agent the room already has is lef
 you open when the run is done: the page's **Open** button port-forwards the
 app's Service there, and `stack install` prints the command.
 
+One optional top-level block, `tool_gateway:`, installs a tool gateway that is not a Gojira app:
+images copied into the install's registry by digest, helm charts, and a folder of Kubernetes
+objects. It needs `helm`. `stack install <file> tool-gateway` installs it alone. The example files
+do not carry it yet; see [docs/install.md](docs/install.md#the-tool-gateway-optional-block).
+
 ## Software you did not write
 
 An app can be a published image instead of a repo to build (Gojira's `image:`,
